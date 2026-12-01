@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 2′: Computing the optimal strategy to commit to</title>
+<script>
+  window.MathJax = { tex: { tags: 'ams' }, svg: { fontCache: 'global' } };
+</script>
+<script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+<style>
+  :root { --ink: #0b0b0b; --ink2: #52514e; --surface: #fcfcfb; --rule: #e4e3df;
+          --blue: #2a78d6; --orange: #eb6834; --box: #f3f2ee; }
+  body { font: 17px/1.6 Georgia, "Times New Roman", serif; color: var(--ink); background: var(--surface);
+         max-width: 820px; margin: 2rem auto; padding: 0 1.2rem; }
+  h1 { font-size: 1.9rem; margin-bottom: .2rem; }
+  h2 { margin-top: 2.6rem; border-bottom: 1px solid var(--rule); padding-bottom: .2rem; }
+  h3 { margin-top: 1.8rem; }
+  .info { color: var(--ink2); }
+  .box { background: var(--box); border-left: 4px solid var(--ink2); padding: .6rem 1rem; margin: 1rem 0; }
+  .def { border-left-color: var(--blue); }
+  .intuition { border-left-color: var(--orange); }
+  .box > b:first-child { display: block; margin-bottom: .2rem; }
+  table { border-collapse: collapse; margin: 1rem auto; }
+  td, th { border: 1px solid var(--rule); padding: .35rem .8rem; text-align: center; }
+  th { background: var(--box); }
+  .pair { display: flex; gap: 1.5rem; justify-content: center; flex-wrap: wrap; }
+  .pair table { margin: .4rem 0; }
+  table.mini td { min-width: 3.2rem; height: 1.6rem; font-family: Menlo, monospace; font-size: .85rem; padding: .2rem .4rem; }
+  td.easy { background: #e3eefb; } td.hard { background: #fbe6dc; }
+  details { background: var(--box); padding: .5rem 1rem; margin: .6rem 0; }
+  summary { cursor: pointer; font-weight: bold; }
+  .toc a { text-decoration: none; }
+  figure { margin: 1.5rem 0; text-align: center; }
+  figcaption { color: var(--ink2); font-size: .92rem; }
+  svg text { font: 13px Georgia, serif; fill: var(--ink); }
+  code { font-size: .9em; }
+  .slider { font-family: Menlo, monospace; font-size: .9rem; color: var(--ink2); }
+</style>
+</head>
+<body>
+
+<h1>Lesson 2′: Computing the optimal strategy to commit to</h1>
+<p class="info">A companion to Lessons 1 and 2, built on one paper: V. Conitzer and T. Sandholm, "Computing the Optimal Strategy to Commit to", EC 2006 (<code>papers/vincent conitzer.pdf</code>). About 60 minutes. Three figures and a quiz. Every number was checked by script.</p>
+
+<div class="box">
+<b>Where this lesson goes</b>
+<p>Lesson 1 posed the leader's problem: pick the commitment that is best <em>after</em> the follower replies. This paper asks the computer-science question: <b>given a game, how hard is it to compute that commitment?</b> The answer depends on three switches:</p>
+<ol>
+<li>Does the leader commit to a <b>pure</b> action, or to a <b>mixed</b> strategy (a lottery)?</li>
+<li>Are there <b>two</b> players, or <b>three or more</b> who commit in sequence?</li>
+<li>Does everyone know everyone's payoffs (<b>normal form</b>), or do players have private <b>types</b> (<b>Bayesian</b> games)?</li>
+</ol>
+<p>We walk through all eight results of the paper, one setting at a time, and end with its two summary tables (2′.6). The punchline for us: exact computation works for one leader against one follower with known payoffs, and breaks as soon as the follower has many private types or there are several followers. Auctions have both. That is why the seller-leads problems (Lessons 2–5) need structure such as the revelation principle and Myerson, and why the bidder-leads problems (Lessons 6–7) need black-box search such as ES.</p>
+</div>
+
+<p class="toc"><b>Contents.</b>
+<a href="#c1">2′.1 The question, precisely</a> · <a href="#c2">2′.2 Pure commitment: just enumerate</a> · <a href="#c3">2′.3 Mixed commitment, two players: one LP per reply</a> · <a href="#c4">2′.4 Three players: NP-hard</a> · <a href="#c5">2′.5 Private types (Bayesian games)</a> · <a href="#c6">2′.6 The two tables, read for auctions</a> · <a href="#sum">Summary</a> · <a href="#quiz">Quiz</a>.
+</p>
+
+<!-- ============================================================ -->
+<h2 id="c1">2′.1 The question, precisely (10 min)</h2>
+
+<div class="box">
+<b>Where this section goes</b>
+We set up the paper's running example, write the leader's optimization problem in the paper's notation, and explain the three conventions the whole paper rests on: ties break in the leader's favor, committing to a lottery is different from a lottery over commitments, and a mechanism designer is a leader.
+</div>
+
+<h3>The running example</h3>
+<p>The leader picks a row, the follower a column; entries are (leader, follower) payoffs.</p>
+<table>
+<tr><th></th><th>Left</th><th>Right</th></tr>
+<tr><th>Top</th><td>2, 1</td><td>4, 0</td></tr>
+<tr><th>Bottom</th><td>1, 0</td><td>3, 1</td></tr>
+</table>
+<p>You have seen this game: it is the game of Lesson 1, §2.3, with 1 added to every leader payoff. Adding a constant to one player's payoffs changes nothing strategic, so all the reasoning carries over. Three ways to play it:</p>
+<ul>
+<li><b>Simultaneous (Nash).</b> Top strictly dominates Bottom (2 &gt; 1 and 4 &gt; 3). Against Top, the follower prefers Left. Leader gets <b>2</b>.</li>
+<li><b>Commit to a pure action.</b> Commit to Bottom: the follower now prefers Right, and the leader gets <b>3</b>. Committing to a <em>dominated</em> action helps, because it changes the reply.</li>
+<li><b>Commit to a mixed strategy.</b> Commit to Top with probability \(p\). The follower gets \(p\) from Left and \(1-p\) from Right, so it plays Right while \(p\le\tfrac12\). There the leader gets \(4p+3(1-p)=3+p\), largest at \(p=\tfrac12\): <b>3.5</b>.</li>
+</ul>
+
+<h3>The leader's optimization problem</h3>
+<p>The paper's notation: leader actions \(S\), follower actions \(T\), utilities \(u_l(s,t)\) and \(u_f(s,t)\). The follower's best-reply set to a commitment \(s\) is</p>
+\[
+BR(s)=\arg\max_{t\in T}\ u_f(s,t).
+\]
+<div class="box def">
+<b>Optimal strategy to commit to (two players)</b>
+A strategy \(s\in S'\) that solves
+\[
+\max_{s\in S'}\ \ \max_{t\in BR(s)}\ u_l(s,t),
+\]
+with \(S'=S\) for <b>pure</b> commitment and \(S'=\Delta(S)\) (all probability distributions over \(S\)) for <b>mixed</b> commitment. For a mixed \(s\), \(u_l(s,t)\) is the expected payoff.
+</div>
+<p>Read it from the inside out. The inner \(\max_{t\in BR(s)}\) says: <em>if the follower has several best replies, it picks the one the leader likes most</em>. This is the strong tie-breaking of Lesson 1, §2.1. The outer max is the leader's choice. In Lesson 1 we wrote the same thing as \(\max_s \Phi(s)\) with \(\Phi(s)=u_l(s,y^*(s))\).</p>
+
+<p>Two remarks the paper makes in passing:</p>
+<ul>
+<li><b>The follower mixing changes nothing.</b> Replacing \(T\) by \(\Delta(T)\) gives the same answer. Any mixture of best replies is a best reply, and its value to the leader is an average of pure best replies, so it is never better than the best pure one.</li>
+<li><b>With many players</b> who commit in order, the definition is recursive. Once the first player commits, the rest is a smaller leadership game. Each player assumes the later players play optimally, with ties broken in favor of the earlier players (2′.2).</li>
+</ul>
+
+<h3>Why ties go to the leader: three reasons</h3>
+<ol>
+<li><b>Existence.</b> Under the opposite convention, at \(p=\tfrac12\) the follower plays Left and the leader gets \(\tfrac12\cdot2+\tfrac12\cdot1=1.5\). The leader then wants \(p=\tfrac12-\varepsilon\) with \(\varepsilon\) as small as possible, and no best \(p\) exists. Favorable ties make the optimum attained.</li>
+<li><b>Equilibrium.</b> With favorable ties, the optimal commitment is a <b>subgame perfect equilibrium</b> of the two-stage game "leader commits, follower replies" (Lesson 1, §1.5). For generic games, the leader's payoff in that equilibrium is unique.</li>
+<li><b>Mechanism design does the same.</b> The standard convention there is that an agent indifferent between truth and a lie tells the truth. That is a tie broken in the designer's favor.</li>
+</ol>
+<div class="box intuition">
+<b>Intuition</b>
+The leader can always force the tie its way by moving a hair: \(p=\tfrac12-\varepsilon\) makes Right strictly better. Favorable tie-breaking is the limit of this, so it costs nothing in realism and buys a clean maximum.
+</div>
+
+<h3>A lottery you commit to is not a lottery over commitments</h3>
+<p>Mixed commitment means the follower sees the <em>probabilities</em> \(p\) but not the coin flip. Compare a leader that flips a coin first, then commits to the pure action that comes up, and shows it. The follower then answers each pure commitment separately: \(\tfrac12\cdot 2+\tfrac12\cdot 3=2.5\). The real mixed commitment gets 3.5. What helps is the follower's uncertainty about the realized action; that is what makes it willing to play Right.</p>
+
+<h3>Where commitment comes from, and when it helps</h3>
+<ul>
+<li><b>Commitment devices.</b> Arriving first, or for software agents, <b>code</b>: once a bidding agent's code is deployed and cannot be changed, it is committed to the (possibly random) strategy the code prescribes. A bidding function \(\beta\) in the EC/ICML papers is exactly this.</li>
+<li><b>Mixed commitment never hurts</b> the leader (von Stengel and Zamir): it can always commit to its Nash strategy and get at least its Nash payoff. <b>Pure commitment can hurt</b>: commit to Rock in rock–paper–scissors and you lose for sure.</li>
+<li><b>Mechanism design is leadership.</b> The designer chooses the rules, and the agents play them. The paper's example is the reserve price in a first-price auction. In hindsight it looks wasteful: if a bid beat the reserve, the reserve did nothing; if none did, the seller lost a sale it valued at 0. But committing to it ahead of time makes bidders bid higher, and expected revenue goes up. You computed this in Lesson 3, §3.5: with two U[0,1] bidders, a reserve of ½ raises equilibrium revenue from 1/3 to 5/12.</li>
+</ul>
+
+<p><b>Why a new algorithm is needed at all.</b> In principle a leadership game is just a bigger extensive-form game in which the leader moves first. But with mixed commitment the leader's "actions" are all of \(\Delta(S)\), a continuum, so that game cannot even be written down. We have to work in the original game. That is the job of the next sections.</p>
+
+<!-- ============================================================ -->
+<h2 id="c2">2′.2 Pure commitment: just enumerate (8 min)</h2>
+
+<div class="box">
+<b>Where this section goes</b>
+With pure commitment the leader has finitely many choices, so we can try them all. For two players this is one pass over the table. For many players who commit in sequence it becomes backward induction, and we run the paper's three-player example by hand.
+</div>
+
+<h3>Two players</h3>
+<p>For each row \(s\): find the follower's best columns \(BR(s)\), take the one the leader likes most, record \(u_l\). Keep the best row. In the running example: Top → Left → 2; Bottom → Right → 3. Commit to Bottom. Each entry is looked at a constant number of times, so the time is \(O(\#\text{outcomes})\), linear in the size of the table.</p>
+
+<h3>Many players, committing in sequence (Theorem 1)</h3>
+<div class="box def">
+<b>Theorem 1</b>
+Under commitment to pure strategies, all optimal strategy profiles of a normal-form game can be found in \(O(\#\text{players}\cdot\#\text{outcomes})\) time. Since the input table already has \(\#\text{players}\cdot\#\text{outcomes}\) numbers, this is linear time.
+</div>
+<p>The algorithm is backward induction (Lesson 1, §1.5) written for tables:</p>
+<pre><code>Solve(G):                       # G = game among the remaining players
+  if no players remain: return {empty profile}
+  C = {}
+  for each action s1 of the first remaining player:
+      O  = Solve(subgame after s1)            # all optimal continuations
+      O' = continuations in O that are best for the first player
+      keep the s1's whose O' gives the first player the most utility
+  return C</code></pre>
+<p>Each later player keeps <em>all</em> its optimal choices (argmax is a set), and the earlier player then picks among them. That is exactly "ties broken in favor of the earlier players".</p>
+
+<h3>Worked example: three players</h3>
+<p>Player 1 picks the Left or Right matrix, player 2 a row, player 3 a column. Entries are \((u_1,u_2,u_3)\). Player 1 commits first, then 2, then 3.</p>
+<div class="pair"><table class="mini"><tr><th colspan="3">Left matrix</th></tr><tr><td>0,1,1</td><td>1,1,0</td><td>1,0,1</td></tr><tr><td>2,1,1</td><td>3,0,1</td><td>1,1,1</td></tr><tr><td>0,0,1</td><td>0,0,0</td><td>3,3,0</td></tr></table><table class="mini"><tr><th colspan="3">Right matrix</th></tr><tr><td>3,3,0</td><td>0,2,0</td><td>3,0,1</td></tr><tr><td>4,4,2</td><td>0,0,2</td><td>0,0,0</td></tr><tr><td>0,5,1</td><td>0,0,0</td><td>3,0,0</td></tr></table></div>
+<p><b>Pass 1: player 3 replies.</b> In every (matrix, row), delete the columns that are not best for player 3 (compare the third numbers along each row).</p>
+<div class="pair"><table class="mini"><tr><th colspan="3">Left matrix</th></tr><tr><td>0,1,1</td><td></td><td>1,0,1</td></tr><tr><td>2,1,1</td><td>3,0,1</td><td>1,1,1</td></tr><tr><td>0,0,1</td><td></td><td></td></tr></table><table class="mini"><tr><th colspan="3">Right matrix</th></tr><tr><td></td><td></td><td>3,0,1</td></tr><tr><td>4,4,2</td><td>0,0,2</td><td></td></tr><tr><td>0,5,1</td><td></td><td></td></tr></table></div>
+<p><b>Pass 2: player 2 commits.</b> Where player 3 is indifferent, keep only the cells player 2 likes most (Left matrix, top row: (0,1,1) beats (1,0,1) for player 2). Then, in each matrix, keep only player 2's best rows. In the Right matrix player 2 gets 0, 4 or 5 from its three rows, so it takes the bottom row and its 5.</p>
+<div class="pair"><table class="mini"><tr><th colspan="3">Left matrix</th></tr><tr><td>0,1,1</td><td></td><td></td></tr><tr><td>2,1,1</td><td></td><td>1,1,1</td></tr><tr><td></td><td></td><td></td></tr></table><table class="mini"><tr><th colspan="3">Right matrix</th></tr><tr><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td></tr><tr><td>0,5,1</td><td></td><td></td></tr></table></div>
+<p><b>Pass 3: player 1 commits.</b> Players 2 and 3 are indifferent among the three Left cells, so break toward player 1: (2,1,1). Player 1 compares Left (2) with Right (0) and picks Left.</p>
+<div class="pair"><table class="mini"><tr><th colspan="3">Left matrix</th></tr><tr><td></td><td></td><td></td></tr><tr><td>2,1,1</td><td></td><td></td></tr><tr><td></td><td></td><td></td></tr></table><table class="mini"><tr><th colspan="3">Right matrix</th></tr><tr><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td></tr></table></div>
+<p>Optimal play: (Left, middle, left), payoffs (2, 1, 1). Notice that (Right, middle, left) = (4, 4, 2) is better for <em>everyone</em>. Player 1 cannot reach it: in the Right matrix, player 2 would grab its 5 in the bottom row, which leaves player 1 with 0. Sequential commitment, like Nash, can be Pareto-inefficient.</p>
+
+<!-- ============================================================ -->
+<h2 id="c3">2′.3 Mixed commitment, two players: one LP per reply (12 min)</h2>
+
+<div class="box">
+<b>Where this section goes</b>
+Now the leader picks \(p\in\Delta(S)\), a continuum, so enumeration is out. You know the trick from Lesson 1, §2.4: fix the reply you want to cause, and the problem becomes a linear program (LP). Here we add the two things the paper proves about it: it is correct in general (Theorem 2), and it cannot be beaten, because <em>every</em> LP of this shape is a commitment problem in disguise (Theorem 3). On the way we see that zero-sum games are the special case where commitment gives no advantage.
+</div>
+
+<h3>Step 1. The objective, drawn</h3>
+<p>Use the running example with \(p=\Pr(\text{Top})\). Leader payoff for each column: \(u_l(p,\text{L})=2p+1(1-p)=1+p\) and \(u_l(p,\text{R})=4p+3(1-p)=3+p\). Follower: \(u_f(p,\text{L})=p\), \(u_f(p,\text{R})=1-p\). So</p>
+\[
+\Phi(p)=u_l\big(p,\,BR(p)\big)=\begin{cases}3+p, & p\le\tfrac12\ \ (\text{Right}),\\ 1+p, & p>\tfrac12\ \ (\text{Left}).\end{cases}
+\]
+<figure>
+<svg id="fig-phi" viewBox="0 0 520 400" width="520" role="img" aria-label="Leader payoff Phi(p) against commitment p, with the follower's best-reply regions"></svg>
+<div class="slider"><label for="p-slider">Move \(p=\Pr(\text{Top})\): </label><input id="p-slider" type="range" min="0" max="1" step="0.01" value="0.3"> <span id="p-read"></span></div>
+<figcaption>Figure 1. The leader's simplex (here the segment \(p\in[0,1]\)) splits into the follower's best-reply regions. Inside each region the leader's payoff is a straight line. Dashed: that same line where the reply is <em>not</em> a best reply. The optimum, 3.5, is at the boundary where the follower is indifferent. Hover the points for values.</figcaption>
+</figure>
+
+<h3>Step 2. One LP per follower action (Theorem 2)</h3>
+<p>Every commitment \(p\) falls in some region, and inside a region the reply is fixed, so</p>
+\[
+\max_{p\in\Delta(S)}\Phi(p)=\max_{t\in T}\ \underbrace{\max\big\{u_l(p,t)\ :\ p\in\Delta(S),\ t\in BR(p)\big\}}_{\mathrm{LP}(t)} .
+\]
+<p>Each inner problem is linear. The objective \(u_l(p,t)=\sum_s p_s u_l(s,t)\) is linear in \(p\), and "\(t\) is a best reply" is a list of linear inequalities:</p>
+\[
+\mathrm{LP}(t):\quad \max_{p}\ \sum_{s\in S}p_s\,u_l(s,t)\quad\text{s.t.}\quad \sum_{s}p_s\,u_f(s,t)\ \ge\ \sum_{s}p_s\,u_f(s,t')\ \ \forall t'\in T,\qquad \sum_s p_s=1,\ \ p\ge0 .
+\]
+<div class="box def">
+<b>Theorem 2</b>
+In two-player normal-form games, an optimal mixed strategy to commit to can be found in polynomial time: solve \(\mathrm{LP}(t)\) for every follower action \(t\), and keep the best feasible one.
+</div>
+<ul>
+<li><b>Some LPs are infeasible.</b> If \(t\) is strictly dominated for the follower, no \(p\) makes it a best reply. At least one LP is always feasible, since every \(p\) has some best reply.</li>
+<li><b>The "\(\ge\)" is the tie-breaking.</b> It admits the boundary where \(t\) ties with another reply. Picking the best LP then picks the leader's favorite among tied replies, which is exactly the strong convention.</li>
+<li><b>In the example:</b> LP(R) is \(\max 3+p\) s.t. \(1-p\ge p\), so \(p=\tfrac12\) with value 3.5. LP(L) is \(\max 1+p\) s.t. \(p\ge1-p\), so \(p=1\) with value 2. The answer is 3.5.</li>
+</ul>
+
+<h3>Step 3. The zero-sum special case: commitment buys nothing</h3>
+<p>If \(u_f=-u_l\), the follower's best reply is the leader's worst column, and the leader's problem is</p>
+\[
+\max_{p\in\Delta(S)}\ \min_{t\in T}\ u_l(p,t),
+\]
+<p>the <b>minimax</b> problem. Von Neumann's minimax theorem says that in zero-sum games it does not matter who commits first, and the Nash equilibria are exactly the pairs of minimax strategies. Matching pennies: commit to heads with probability \(p\). The follower takes the worse of \(2p-1\) and \(1-2p\), so the best is \(p=\tfrac12\), with value 0, the same as Nash. Theorem 2 thus generalizes the classical fact that minimax strategies are computed by LP. Commitment matters only in general-sum games, where the follower's interests are not just the reverse of yours. In the running example it lifts the leader from 2 to 3.5.</p>
+
+<h3>Step 4. You cannot do better than LP (Theorem 3)</h3>
+<div class="box def">
+<b>Theorem 3</b>
+Any linear program whose variables are a probability vector (\(x_i\ge0\), \(\sum_i x_i=1\)) can be written as the problem of computing an optimal mixed commitment in a two-player game.
+</div>
+<p>So "commitment" is exactly as hard as linear programming: no special algorithm can be faster in general. <b>The construction</b>, for \(\max\sum_i c_ix_i\) s.t. \(\sum_i a_{ij}x_i\le b_j\):</p>
+<ul>
+<li>The leader has one action \(i\) per variable \(x_i\); its mixture \(p\) plays the role of \(x\).</li>
+<li>The follower has a "comply" action 0 with \(u_l(i,0)=c_i\) and \(u_f(i,0)=0\), and one "complain" action \(j\) per constraint with \(u_f(i,j)=a_{ij}-b_j\) and \(u_l(i,j)=\min_{i'}c_{i'}-1\) (worse than anything compliance gives).</li>
+<li>The leader wants compliance. The follower complains about \(j\) when \(\sum_i p_i(a_{ij}-b_j)>0\), that is, when \(p\) violates constraint \(j\). So the leader must pick a feasible \(p\), and among those it maximizes \(\sum_i p_i c_i\). That is the LP.</li>
+</ul>
+<p><b>The paper's instance:</b> \(\max 2x_1+x_2\) s.t. \(x_1+x_2=1\), \(5x_1+2x_2\le3\), \(7x_1-2x_2\le2\). The solution is \(x=(\tfrac13,\tfrac23)\) with value \(\tfrac43\). The game:</p>
+<table>
+<tr><th></th><th>0 (comply)</th><th>1 (constraint 1)</th><th>2 (constraint 2)</th></tr>
+<tr><th>action 1</th><td>2, 0</td><td>0, 2</td><td>0, 5</td></tr>
+<tr><th>action 2</th><td>1, 0</td><td>0, −1</td><td>0, −4</td></tr>
+</table>
+<p>With \(x_1=\Pr(\text{action }1)\): the follower gets 0 from complying, \(3x_1-1\) from complaining about constraint 1, and \(9x_1-4\) about constraint 2. Compliance survives while \(x_1\le\tfrac13\), where the leader gets \(1+x_1\). The optimum is \(x_1=\tfrac13\) with value \(\tfrac43\), the LP's solution.</p>
+<figure>
+<svg id="fig-lp" viewBox="0 0 520 380" width="520" role="img" aria-label="Leader payoff in the game built from a linear program"></svg>
+<figcaption>Figure 2. The game built from the LP has the same shape as Figure 1. The leader's payoff climbs while the follower complies (the LP's feasible set), and drops to 0 when the follower complains. Constraint 1 binds at \(x_1=\tfrac13\); constraint 2 would bind only at \(x_1=\tfrac49\).</figcaption>
+</figure>
+<div class="box intuition">
+<b>Why this is good news (Nash comparison)</b>
+Computing <em>a</em> Nash equilibrium of a two-player game had unknown complexity in 2006; it is now known to be PPAD-complete. Finding the Nash equilibrium that is best for one player is NP-hard. A Stackelberg commitment is easier because only the leader optimizes: the follower is a fixed rule, "best-reply". Nash asks everyone to be optimal at once, which is a fixed-point problem.
+</div>
+
+<!-- ============================================================ -->
+<h2 id="c4">2′.4 Three players: NP-hard (8 min)</h2>
+
+<div class="box">
+<b>Where this section goes</b>
+Add a third player and the LP trick dies. We define NP-hard, give the theorem, and show the one structural reason behind it: two players who randomize <em>independently</em> create products of probabilities, and products are not linear.
+</div>
+<div class="box def">
+<b>NP-hard, and reductions</b>
+A problem is <b>NP-hard</b> if a fast (polynomial-time) algorithm for it would give fast algorithms for every problem in NP, including thousands that nobody can solve fast. You show this by a <b>reduction</b>: turn every instance of a known hard problem into an instance of yours, so that solving yours solves it. Working rule: expect no exact algorithm that scales, and use heuristics, approximations, or problem structure.
+</div>
+<div class="box def">
+<b>Vertex cover</b>
+Given a graph \(G=(V,E)\) and an integer \(K\): is there a set of \(K\) vertices that touches every edge? It is NP-complete. <b>Balanced vertex cover</b> fixes \(K=|V|/2\); it stays NP-complete (Lemma 1: pad the graph with isolated vertices, or with triangles, until \(K=|V|/2\)).
+</div>
+<div class="box def">
+<b>Theorem 4</b>
+In 3-player normal-form games, finding an optimal mixed strategy to commit to is NP-hard.
+</div>
+<p><b>The construction.</b> Players 1 and 2 share one utility function: both get 1 if player 3 plays a special action \(t_0\), and 0 otherwise. Player 1 has an action \(r_v\) for every vertex, and so does player 2 (\(s_v\)). Player 3 can play \(t_0\), which is worth 1 to it, or one of two kinds of "punish" actions, each worth \(\frac{|V|}{|V|-2}\) to it unless blocked:</p>
+<ul>
+<li>\(t_v\) for each vertex, blocked (worth 0) when player 1 plays \(r_v\) <em>or</em> player 2 plays \(s_v\).</li>
+<li>\(t_e\) for each edge, blocked when player 1 plays \(r_v\) for an endpoint \(v\in e\).</li>
+</ul>
+<p><b>How the cover appears.</b> To keep player 3 on \(t_0\), each \(t_v\) must be blocked with probability at least \(\tfrac{2}{|V|}\). Players 1 and 2 have a total probability budget of 2 to spread over \(|V|\) vertices, which is exactly \(\tfrac{2}{|V|}\) per vertex. So each vertex is covered by exactly one of them, player 1 covers \(|V|/2\) vertices, and those must touch every edge so that every \(t_e\) is blocked. That is a balanced vertex cover.</p>
+<p><b>A small check.</b> Take the path 1–2–3–4, so \(|V|=4\) and a blocked-or-not action pays \(\tfrac{4}{2}=2\) to player 3. Player 1 plays \(r_2,r_3\) with probability ½ each, and player 2 plays \(s_1,s_4\) with probability ½ each. Every \(t_v\) is blocked with probability ½ and is worth \(\tfrac12\cdot2=1\). Every \(t_e\) is worth at most 1. So \(t_0\) ties at 1, and the tie goes to players 1 and 2. If player 1 instead uses \(\{1,4\}\), which is not a cover, edge (2,3) is unguarded: \(t_{(2,3)}\) pays 2 &gt; 1, and player 3 punishes.</p>
+<div class="box intuition">
+<b>The real reason: no correlation</b>
+The chance that vertex \(v\) is blocked is \(\Pr(r_v\text{ or }s_v)=p_v+q_v-p_vq_v\), because players 1 and 2 flip separate coins. The product \(p_vq_v\) makes the constraints non-linear, so there is no LP. Wasting probability on vertices that both players guard is exactly what makes the budget fail, which forces the clean "one of the two" split. In auctions, the analogue is several bidders reacting to a seller who leads: the followers' strategies combine as products of independent choices.
+</div>
+
+<!-- ============================================================ -->
+<h2 id="c5">2′.5 Private types: Bayesian games (12 min)</h2>
+
+<div class="box">
+<b>Where this section goes</b>
+Real players have private information: a bidder's value, a seller's cost. We add <b>types</b> and get four results, one for each combination of "pure or mixed" and "who has many types". The pattern is the most useful thing in the paper, so we build it carefully, with an auction example for the easy case and a two-type example that shows where the blow-up comes from.
+</div>
+<div class="box def">
+<b>Bayesian game</b>
+Each player \(i\) has actions \(S_i\), a set of <b>types</b> \(\Theta_i\) with prior \(\pi_i\), and a utility \(u_i^{\theta_i}\) for each type. A pure strategy is a <b>map from types to actions</b>, \(\sigma_i:\Theta_i\to S_i\). Writing a Bayesian game in normal form means listing every such map, which takes exponentially many, so algorithms must work with types directly.
+</div>
+<p><b>When does the leader commit?</b> If it already knows its type, the other types are irrelevant: this is the single-type case. The interesting case is commitment <em>before</em> the type is known. The paper's example is a trading agent whose code is written before it learns its orders, so it commits to a type-contingent plan. A <b>bidding function</b> \(\beta(v)\), written before the value \(v\) is drawn, is exactly such a plan.</p>
+
+<h3>Case A. Pure commitment, single-type leader: easy (Theorem 6)</h3>
+<p>For each leader action \(s\): each follower type \(\theta\) picks its best reply \(BR_\theta(s)\), with ties toward the leader. Average over types:</p>
+\[
+\text{value}(s)=\sum_{\theta\in\Theta_f}\pi(\theta)\max_{t\in BR_\theta(s)}u_l(s,t),
+\]
+<p>and pick the best \(s\). The time is \(O(\#\text{outcomes}\cdot\#\text{types})\).</p>
+<p><b>Auction example: a posted price.</b> The seller commits to a price \(q\in\{1,2,3,4\}\). The buyer's type is its value \(v\in\{1,2,3,4\}\) with probabilities \(0.4, 0.3, 0.2, 0.1\). Each type buys if \(v\ge q\); a buyer with \(v=q\) is indifferent and buys, which is the tie toward the leader. Revenue is \(q\cdot\Pr(v\ge q)\):</p>
+<table>
+<tr><th>price \(q\)</th><td>1</td><td>2</td><td>3</td><td>4</td></tr>
+<tr><th>\(\Pr(v\ge q)\)</th><td>1</td><td>0.6</td><td>0.3</td><td>0.1</td></tr>
+<tr><th>revenue</th><td>1.0</td><td><b>1.2</b></td><td>0.9</td><td>0.4</td></tr>
+</table>
+<p>This is Theorem 6's algorithm, and it is the monopoly-price problem you will solve in closed form with Myerson in Lesson 5.</p>
+
+<h3>Case B. Pure commitment, many-type leader: NP-hard (Theorem 5)</h3>
+<p>Even with a single-type follower. Reduction from vertex cover: the leader has \(K\) equally likely types and one action per vertex, so a pure plan picks one vertex per type, at most \(K\) vertices. The follower has a safe action \(t_0\) (worth 1 to the leader) and an action \(t_e\) per edge, which pays the follower 1 when the leader's action is not an endpoint of \(e\), and \(-K\) when it is. With probability at least \(\tfrac1K\) on an endpoint, \(t_e\) is worth at most \(\tfrac{K-1}{K}-1=-\tfrac1K&lt;0\). So the follower stays safe exactly when the chosen vertices form a cover of size at most \(K\). The difficulty is combinatorial: which action each type takes.</p>
+
+<h3>Case C. Mixed commitment, single-type follower: an LP (Theorem 8)</h3>
+<p>Let the leader mix separately for each of its types, \(p^{\theta}\in\Delta(S)\). The follower does not see the type, so it best-replies to the type-averaged mixture. Everything is still linear:</p>
+\[
+\mathrm{LP}(t):\ \max_{\{p^\theta\}}\ \sum_{\theta}\pi(\theta)\sum_s p^\theta_s\,u_l^\theta(s,t)\quad\text{s.t.}\quad \sum_\theta\pi(\theta)\sum_s p^\theta_s\big[u_f(s,t)-u_f(s,t')\big]\ge0\ \ \forall t',\quad \sum_s p^\theta_s=1\ \ \forall\theta .
+\]
+<p>One LP per follower action, exactly as in Theorem 2. Randomization smooths away the combinatorics of Case B.</p>
+
+<h3>Case D. Mixed commitment, many-type follower: NP-hard (Theorem 7)</h3>
+<p>Even with a single-type leader and only <b>two</b> follower actions. To see why, run the LP-per-reply idea and watch it blow up.</p>
+<p><b>Two-type example.</b> The leader has the Lesson 1 matrix: (Top, L) = 1, (Top, R) = 3, (Bottom, L) = 0, (Bottom, R) = 2, and commits to \(p=\Pr(\text{Top})\). The follower is type A with probability 0.7 and type B with probability 0.3:</p>
+<ul>
+<li>Type A has payoffs (Top, L) = 1, (Bottom, R) = 1, others 0. It gets \(p\) from L and \(1-p\) from R, so it plays R when \(p\le\tfrac12\).</li>
+<li>Type B has payoffs (Top, R) = 1, (Bottom, L) = 2, others 0. It gets \(2(1-p)\) from L and \(p\) from R, so it plays R when \(p\ge\tfrac23\).</li>
+</ul>
+<p>The leader wants R from both, but no \(p\) does that. Now a "reply" is a <b>reply profile</b>, one action per type, and there is one LP per profile:</p>
+<table>
+<tr><th>profile (A, B)</th><th>region of \(p\)</th><th>leader's payoff</th><th>LP optimum</th></tr>
+<tr><td>(R, R)</td><td>\(p\le\tfrac12\) and \(p\ge\tfrac23\): empty</td><td>–</td><td>infeasible</td></tr>
+<tr><td>(R, L)</td><td>\([0,\tfrac12]\)</td><td>\(0.7(2+p)+0.3p=1.4+p\)</td><td><b>1.9</b> at \(p=\tfrac12\)</td></tr>
+<tr><td>(L, L)</td><td>\([\tfrac12,\tfrac23]\)</td><td>\(p\)</td><td>0.67 at \(p=\tfrac23\)</td></tr>
+<tr><td>(L, R)</td><td>\([\tfrac23,1]\)</td><td>\(0.7p+0.3(2+p)=0.6+p\)</td><td>1.6 at \(p=1\)</td></tr>
+</table>
+<figure>
+<svg id="fig-bayes" viewBox="0 0 520 380" width="520" role="img" aria-label="Leader payoff against p with two follower types"></svg>
+<figcaption>Figure 3. Each follower type cuts the leader's simplex at its own threshold (½ for A, ⅔ for B). The leader's payoff is linear in each cell of the overlay. The best commitment, \(p=\tfrac12\) with value 1.9, sacrifices type B to keep type A on R.</figcaption>
+</figure>
+<div class="box intuition">
+<b>Where the hardness lives</b>
+With \(k\) follower types and \(|T|\) actions there are up to \(|T|^k\) reply profiles, so an exponential number of LPs. Theorem 7 says no trick avoids this in general: choosing <em>which types to sacrifice</em> is as hard as finding an independent set in a graph. That is the paper's reduction, with one follower type per vertex and per edge. Later work solves practical instances with a mixed-integer program that has one binary "reply" variable per type (DOBSS, used for security patrols). Seen this way, the case is a one-follower-type LP plus a combinatorial choice of profile.
+</div>
+
+<h3>The pattern</h3>
+<table>
+<tr><th></th><th>single-type leader</th><th>single-type follower</th></tr>
+<tr><th>pure commitment</th><td class="easy">easy (Thm 6)</td><td class="hard">NP-hard (Thm 5)</td></tr>
+<tr><th>mixed commitment</th><td class="hard">NP-hard (Thm 7)</td><td class="easy">LP (Thm 8)</td></tr>
+</table>
+<p>Pure commitment is easy when the <em>leader</em> has one type: only the leader's choices are combinatorial, and there are few. Mixed commitment is easy when the <em>follower</em> has one type: randomizing turns the leader's choice into an LP, and the only combinatorics left is the follower's reply profile, which is a single action.</p>
+
+<!-- ============================================================ -->
+<h2 id="c6">2′.6 The two tables, read for auctions (8 min)</h2>
+
+<div class="box">
+<b>Where this section goes</b>
+The paper's conclusion in two tables, then a map from each of our auction problems to a cell. This tells you, before running anything, whether to expect an exact solver, a structural theorem, or black-box search.
+</div>
+
+<p><b>Commitment to pure strategies.</b> With more than two players, "leader" means the first to commit and "follower" the last.</p>
+<table>
+<tr><th></th><th>2 players</th><th>≥ 3 players</th></tr>
+<tr><th>normal form</th><td class="easy">\(O(\#\text{outcomes})\)</td><td class="easy">\(O(\#\text{outcomes}\cdot\#\text{players})\)</td></tr>
+<tr><th>Bayesian, 1-type leader</th><td class="easy">\(O(\#\text{outcomes}\cdot\#\text{types})\)</td><td class="hard">NP-hard</td></tr>
+<tr><th>Bayesian, 1-type follower</th><td class="hard">NP-hard</td><td class="hard">NP-hard</td></tr>
+<tr><th>Bayesian, general</th><td class="hard">NP-hard</td><td class="hard">NP-hard</td></tr>
+</table>
+<p><b>Commitment to mixed strategies.</b></p>
+<table>
+<tr><th></th><th>2 players</th><th>≥ 3 players</th></tr>
+<tr><th>normal form</th><td class="easy">one LP per follower action</td><td class="hard">NP-hard</td></tr>
+<tr><th>Bayesian, 1-type leader</th><td class="hard">NP-hard</td><td class="hard">NP-hard</td></tr>
+<tr><th>Bayesian, 1-type follower</th><td class="easy">one LP per follower action</td><td class="hard">NP-hard</td></tr>
+<tr><th>Bayesian, general</th><td class="hard">NP-hard</td><td class="hard">NP-hard</td></tr>
+</table>
+
+<h3>Our problems, placed in the tables</h3>
+<table>
+<tr><th>our problem</th><th>leader</th><th>follower(s)</th><th>cell</th><th>so we use</th></tr>
+<tr><td>Seller designs a mechanism (Lessons 2, 5)</td><td>seller, one type</td><td>bidders with many private values; several of them</td><td class="hard">mixed, many follower types, ≥ 3 players: NP-hard</td><td>structure: revelation principle, Myerson</td></tr>
+<tr><td>Seller picks reserve / \(\gamma\) / regime over the bidders' equilibrium (Lesson 3, MIRT-GSP)</td><td>seller</td><td>bidders playing a Bayes–Nash equilibrium <em>among themselves</em></td><td>beyond the tables (followers play Nash, not best replies in sequence)</td><td>equilibrium engine in a restricted class + ES over a few design knobs</td></tr>
+<tr><td>Bidder commits to \(\beta\) against a learning seller (Lessons 6–7, EC/ICML)</td><td>bidder with many types (values), plan written before \(v\) is drawn</td><td>seller, one "type": a fixed learning algorithm \(\mathcal A\)</td><td>pure: Thm 5 (hard); mixed: Thm 8 (LP), <em>if</em> the seller's options were a finite known list</td><td>the seller's options are a continuum and its reply is a training run, so: ES on \(\Phi(\beta)\)</td></tr>
+</table>
+
+<h3>Two lessons from the mechanism-design row</h3>
+<p><b>Why mechanism design escapes Theorem 7.</b> In Theorem 7 the leader's action cannot depend on the follower's type. A mechanism designer commits to something richer: an <b>outcome as a function of what the follower reports</b>, the "commit to a function" of Lesson 1, §2.7. The revelation principle (Lesson 2) then lets the designer fix the reply profile to "every type reports truthfully" without loss. That removes the exponential choice of profiles, and what is left is one LP. This is the "fix the reply you want" trick of §2′.3, applied to all types at once. With finitely many types, the optimal <em>randomized</em> mechanism is an LP, while the optimal <em>deterministic</em> one is NP-hard (Conitzer and Sandholm, 2002). It is the same split as Theorems 8 and 5: randomization makes it linear.</p>
+<p><b>Why the bidder-leads problem needs ES.</b> The bidder is the paper's Section 3 leader: many types, committing before knowing its type. If the seller's options were a short known list, Theorem 8's LP would solve the mixed version. But the seller "replies" by retraining a network on the bids. Its action set is a continuum of parameters, and its best reply is not an argmax of a known utility we can write into constraints. We cannot write LP(t) at all. We can only play \(\beta\), let the seller retrain, and read off \(\Phi(\beta)\). That is Case C of Lesson 1, §2.6: zeroth-order, ES.</p>
+
+<h3>What the paper left open, and where we meet it</h3>
+<ul>
+<li><b>Approximately optimal commitment.</b> The paper notes that "approximately optimal" is subtle when the <em>followers</em> are only approximately optimal too. That is exactly the situation of a retrained seller in the ICML audit. Retraining from scratch gives a different, noisy reply each seed, which is why we need paired seeds and many repetitions (Lesson 7).</li>
+<li><b>Several players committing at once</b>: the many-bidders-lead case of EC §5 and Lesson 7.</li>
+<li><b>Commitment versus Nash.</b> Optimal commitments are sometimes Nash strategies (always in zero-sum games) and sometimes not, as when the commitment is a dominated action. The EC paper's "everyone leads" equilibrium sits between the two.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="sum">Summary</h2>
+<ul>
+<li>The optimal commitment solves \(\max_{s\in S'}\max_{t\in BR(s)}u_l(s,t)\). The inner max is strong tie-breaking, justified by existence, subgame perfection, and the truth-telling convention of mechanism design.</li>
+<li>Committing to a lottery is not a lottery over commitments (3.5 versus 2.5 in the example). Mixed commitment never hurts; pure commitment can.</li>
+<li><b>Pure, normal form:</b> enumerate, or run backward induction for many players (Theorem 1). It is linear time, and the result can be Pareto-dominated.</li>
+<li><b>Mixed, two players:</b> one LP per follower action (Theorem 2). This is exactly as hard as LP (Theorem 3), and in zero-sum games it is minimax, where commitment gives no advantage.</li>
+<li><b>Mixed, three players:</b> NP-hard (Theorem 4), because independent randomization creates products of probabilities.</li>
+<li><b>Bayesian:</b> pure is easy only with a single-type leader (Theorems 5, 6), and mixed is easy only with a single-type follower (Theorems 7, 8). With many follower types, the choice of which types to sacrifice is the hard part.</li>
+<li><b>For auctions:</b> the seller faces many follower types and several followers, so exact computation is hopeless, and structure saves us (revelation principle, Myerson). A bidder facing a learning seller faces a follower with a continuous, black-box reply, so we use ES.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="quiz">Quiz</h2>
+
+<details><summary>Q1. In the running example, the leader commits to \(p=\Pr(\text{Top})=0.4\). What does the follower play, and what does the leader get? What about \(p=0.6\)?</summary>
+<p>At \(p=0.4\) the follower gets 0.4 from L and 0.6 from R, so it plays R, and the leader gets \(3+0.4=3.4\). At \(p=0.6\) the follower plays L, and the leader gets \(1+0.6=1.6\). Moving 0.2 past the threshold costs the leader 1.8: the cliff.</p></details>
+
+<details><summary>Q2. Why does the paper say replacing \(T\) by \(\Delta(T)\) (letting the follower mix) changes nothing?</summary>
+<p>A mixture is a best reply only if every action in its support is a best reply. Its value to the leader is the average of those actions' values, which is at most the best of them. With favorable tie-breaking the follower already picks that best pure reply, so mixing cannot help the leader, and it does not change what the follower can achieve.</p></details>
+
+<details><summary>Q3. Rock–paper–scissors (win 1, lose −1, tie 0). What is the leader's value with pure commitment? With mixed commitment? With simultaneous play?</summary>
+<p>Pure commitment: the follower beats whatever you commit to, so −1. Mixed: commit to uniform, and every reply gives 0, so 0. Simultaneous (Nash): 0. In this zero-sum game mixed commitment equals Nash, as the minimax theorem says, and pure commitment hurts.</p></details>
+
+<details><summary>Q4. In the three-player example, why can't player 1 get the (4, 4, 2) outcome?</summary>
+<p>If player 1 picks Right, player 2 compares its rows: top gives it 0 (player 3 plays right), middle gives 4 (player 3 is indifferent between left and middle and breaks toward player 2), bottom gives 5. Player 2 takes the bottom row, and player 1 gets 0. Left guarantees player 1 a payoff of 2.</p></details>
+
+<details><summary>Q5. Write \(\mathrm{LP}(\text{L})\) for the running example and say why it is feasible but loses.</summary>
+<p>\(\max_p 1+p\) s.t. \(p\ge 1-p\), so \(p\in[\tfrac12,1]\), with optimum \(p=1\) and value 2. It is feasible because Top makes L a best reply. It loses to LP(R) (3.5) because the leader's payoff with R is higher everywhere: \(3+p&gt;1+p\).</p></details>
+
+<details><summary>Q6. In the Theorem 3 construction, why must \(u_l(i,j)\) be <em>below</em> \(\min_{i'} c_{i'}\)?</summary>
+<p>So the leader always prefers compliance (column 0) to any complaint, whatever mixture it uses. Then the leader's best option is a feasible \(p\) (no complaints), and among those it maximizes \(\sum p_ic_i\). If a complaint paid the leader more than some \(c_i\), it might prefer to trigger a complaint, and the game would stop encoding the LP.</p></details>
+
+<details><summary>Q7. In Theorem 4's path example, suppose players 1 and 2 <em>both</em> put probability ½ on vertex 2 (\(r_2\) and \(s_2\)). What happens to the budget?</summary>
+<p>Vertex 2 is blocked with probability \(\tfrac12+\tfrac12-\tfrac14=\tfrac34\), more than needed, and the overlap \(\tfrac14\) is wasted. With total probability 2 and four vertices each needing ½, any waste leaves some vertex below ½, so its \(t_v\) pays more than 1 and player 3 punishes. The product term \(p_vq_v\) is the source of both the waste and the hardness.</p></details>
+
+<details><summary>Q8. In the two-type example, change type A's probability from 0.7 to 0.4. Which commitment is optimal now?</summary>
+<p>(R, L): \(0.4(2+p)+0.6p=0.8+p\), with value 1.3 at \(p=\tfrac12\). (L, R): \(0.4p+0.6(2+p)=1.2+p\), with value 2.2 at \(p=1\). (L, L): 0.67. Now commit to Top (\(p=1\)) and sacrifice type A to keep type B on R. Which type to sacrifice depends on the prior, and with many types this choice is the combinatorial core of Theorem 7.</p></details>
+
+<details><summary>Q9. A bidder writes its bidding function before learning its value; the seller retrains a network on the bids. Which cell of the tables is this, and why can't we use the cell's algorithm?</summary>
+<p>A Bayesian game with a many-type leader (the bidder's values) and a single-type follower (the seller's fixed learning algorithm). With mixed commitment, Theorem 8 gives an LP <em>if</em> the follower's actions were a finite, known list with known utilities. Here the seller's "actions" are network parameters (a continuum), and its reply is a training run rather than an argmax we can write as constraints. So we treat \(\Phi(\beta)\) as a black box and use ES.</p></details>
+
+<details><summary>Q10. Why does optimal (randomized) mechanism design with finitely many types reduce to one LP, even though Theorem 7 says commitment against many follower types is NP-hard?</summary>
+<p>The designer commits to an outcome that depends on the follower's <em>report</em>, a richer commitment than in Theorem 7, where the leader's action cannot depend on the follower. By the revelation principle, it is without loss to fix the reply profile to "every type reports truthfully". The exponential choice of profiles disappears, and the truthfulness constraints are linear in the (randomized) outcome probabilities, so it is one LP.</p></details>
+
+<script>
+function plot(id, o) {
+  const svg = document.getElementById(id), NS = 'http://www.w3.org/2000/svg';
+  const L = 60, T = 18, W = o.w || 420, H = o.h || 320;
+  const px = x => L + x / o.xmax * W, py = y => T + H - y / o.ymax * H;
+  const el = (tag, a, text) => { const e = document.createElementNS(NS, tag);
+    for (const k in a) e.setAttribute(k, a[k]); if (text !== undefined) e.textContent = text;
+    svg.appendChild(e); return e; };
+  const tip = (e, t) => { const ti = document.createElementNS(NS, 'title'); ti.textContent = t; e.appendChild(ti); };
+  const band = (a, b, fill, label) => { el('rect', {x: px(a), y: T, width: px(b) - px(a), height: H, fill});
+    el('text', {x: (px(a) + px(b)) / 2, y: T + 16, 'text-anchor': 'middle', fill: '#52514e'}, label); };
+  if (o.bands) for (const b of o.bands) band(...b);
+  for (const g of o.xt) { el('line', {x1: px(g), x2: px(g), y1: T, y2: T + H, stroke: '#e4e3df'});
+    el('text', {x: px(g), y: T + H + 18, 'text-anchor': 'middle'}, o.xlab ? o.xlab(g) : String(g)); }
+  for (const g of o.yt) { el('line', {x1: L, x2: L + W, y1: py(g), y2: py(g), stroke: '#e4e3df'});
+    el('text', {x: L - 8, y: py(g) + 4, 'text-anchor': 'end'}, String(g)); }
+  el('line', {x1: L, x2: L + W, y1: T + H, y2: T + H, stroke: '#52514e'});
+  el('line', {x1: L, x2: L, y1: T, y2: T + H, stroke: '#52514e'});
+  el('text', {x: L + W / 2, y: T + H + 38, 'text-anchor': 'middle'}, o.xl);
+  el('text', {x: 16, y: T + H / 2, 'text-anchor': 'middle', transform: `rotate(-90 16 ${T + H / 2})`}, o.yl);
+  const seg = (f, a, b, attrs, t) => { const e = el('line', Object.assign({x1: px(a), y1: py(f(a)), x2: px(b), y2: py(f(b)), 'stroke-width': 2.5}, attrs)); if (t) tip(e, t); return e; };
+  const dot = (x, y, fill, t, r, stroke) => { const e = el('circle', {cx: px(x), cy: py(y), r: r || 6, fill, stroke: stroke || '#fcfcfb', 'stroke-width': 2}); tip(e, t); return e; };
+  return {px, py, el, seg, dot};
+}
+const frac = g => ({0: '0', 0.5: '½', 1: '1', 0.25: '¼', 0.75: '¾'})[g] ?? String(g);
+const dash = {'stroke-dasharray': '5 4', 'stroke-width': 1.5};
+
+// Figure 1: running example.
+(function () {
+  const p = plot('fig-phi', {xmax: 1, ymax: 4, xt: [0, 0.25, 0.5, 0.75, 1], yt: [0, 1, 2, 3, 4], xlab: frac,
+    xl: 'p = Pr(Top), the leader’s commitment', yl: 'leader’s payoff',
+    bands: [[0, 0.5, '#e3eefb', 'follower plays Right'], [0.5, 1, '#fbe6dc', 'follower plays Left']]});
+  const fR = x => 3 + x, fL = x => 1 + x;
+  p.seg(fR, 0.5, 1, Object.assign({stroke: '#2a78d6'}, dash), 'u_l(p, Right) = 3 + p, but Right is not a best reply here');
+  p.seg(fL, 0, 0.5, Object.assign({stroke: '#eb6834'}, dash), 'u_l(p, Left) = 1 + p, but Left is not a best reply here');
+  p.seg(fR, 0, 0.5, {stroke: '#2a78d6'}, 'Φ(p) = 3 + p while the follower plays Right');
+  p.seg(fL, 0.5, 1, {stroke: '#eb6834'}, 'Φ(p) = 1 + p while the follower plays Left');
+  p.dot(0.5, 1.5, '#fcfcfb', 'weak tie-breaking at p = ½: follower plays Left, leader gets 1.5', 5, '#eb6834');
+  p.dot(1, 2, '#52514e', 'Nash / pure Top: 2', 5);
+  p.dot(0, 3, '#52514e', 'pure commitment to Bottom: 3', 5);
+  p.dot(0.5, 3.5, '#0b0b0b', 'optimal commitment p = ½: 3.5 (strong tie-breaking)');
+  p.el('text', {x: p.px(0.5) + 10, y: p.py(3.5) - 10, 'font-weight': 'bold'}, 'optimum 3.5');
+  p.el('text', {x: p.px(0) + 8, y: p.py(3) + 20}, 'pure Bottom: 3');
+  p.el('text', {x: p.px(1) - 8, y: p.py(2) + 20, 'text-anchor': 'end'}, 'Nash: 2');
+  const cur = p.dot(0.3, 3.3, '#eb6834', '', 7), read = document.getElementById('p-read');
+  const upd = v => { const right = v <= 0.5, y = right ? 3 + v : 1 + v;
+    cur.setAttribute('cx', p.px(v)); cur.setAttribute('cy', p.py(y));
+    read.textContent = `p = ${v.toFixed(2)}: follower gets L ${v.toFixed(2)}, R ${(1 - v).toFixed(2)} → plays ${right ? 'Right' : 'Left'}; leader gets ${y.toFixed(2)}`; };
+  const s = document.getElementById('p-slider'); s.addEventListener('input', () => upd(+s.value)); upd(+s.value);
+})();
+
+// Figure 2: game built from the LP.
+(function () {
+  const p = plot('fig-lp', {xmax: 1, ymax: 1.6, h: 300, xt: [0, 0.25, 0.5, 0.75, 1], yt: [0, 0.4, 0.8, 1.2, 1.6], xlab: frac,
+    xl: 'x₁ = Pr(action 1)', yl: 'leader’s payoff',
+    bands: [[0, 1 / 3, '#e3eefb', 'complies'], [1 / 3, 1 / 2, '#fbe6dc', 'complains 1'], [1 / 2, 1, '#f3f2ee', 'complains 2']]});
+  p.seg(x => 1 + x, 0, 1 / 3, {stroke: '#2a78d6'}, 'follower complies: leader gets 2x₁ + x₂ = 1 + x₁');
+  p.seg(x => 0, 1 / 3, 1, {stroke: '#eb6834'}, 'follower complains: leader gets 0');
+  p.el('line', {x1: p.px(4 / 9), x2: p.px(4 / 9), y1: p.py(0), y2: p.py(1.6), stroke: '#52514e', 'stroke-dasharray': '3 3'});
+  p.el('text', {x: p.px(4 / 9) + 4, y: p.py(1.0), fill: '#52514e'}, 'constraint 2 would bind (4/9)');
+  p.dot(1 / 3, 4 / 3, '#0b0b0b', 'optimum x₁ = 1/3, value 4/3 = LP solution');
+  p.el('text', {x: p.px(1 / 3) + 10, y: p.py(4 / 3) - 8, 'font-weight': 'bold'}, 'x₁ = 1/3, value 4/3');
+})();
+
+// Figure 3: two follower types.
+(function () {
+  const p = plot('fig-bayes', {xmax: 1, ymax: 2.4, h: 300, xt: [0, 0.25, 0.5, 0.75, 1], yt: [0, 0.6, 1.2, 1.8, 2.4], xlab: frac,
+    xl: 'p = Pr(Top)', yl: 'leader’s expected payoff',
+    bands: [[0, 0.5, '#e3eefb', 'A: R, B: L'], [0.5, 2 / 3, '#f3f2ee', 'L, L'], [2 / 3, 1, '#fbe6dc', 'A: L, B: R']]});
+  p.seg(x => 1.4 + x, 0, 0.5, {stroke: '#2a78d6'}, 'profile (R, L): 1.4 + p');
+  p.seg(x => x, 0.5, 2 / 3, {stroke: '#52514e'}, 'profile (L, L): p');
+  p.seg(x => 0.6 + x, 2 / 3, 1, {stroke: '#eb6834'}, 'profile (L, R): 0.6 + p');
+  p.dot(0.5, 1.9, '#0b0b0b', 'optimum p = ½, value 1.9 (type B sacrificed)');
+  p.dot(1, 1.6, '#eb6834', 'best of (L, R): p = 1, value 1.6', 5);
+  p.dot(2 / 3, 2 / 3, '#52514e', 'best of (L, L): p = 2/3, value 0.67', 5);
+  p.el('text', {x: p.px(0.5) - 8, y: p.py(1.9) - 10, 'font-weight': 'bold', 'text-anchor': 'end'}, 'optimum 1.9');
+})();
+</script>
+
+</body>
+</html>

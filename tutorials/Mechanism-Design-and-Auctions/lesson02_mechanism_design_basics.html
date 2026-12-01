@@ -16,7 +16,7 @@
   h1 { font-size: 1.9rem; margin-bottom: .2rem; }
   h2 { margin-top: 2.6rem; border-bottom: 1px solid var(--rule); padding-bottom: .2rem; }
   h3 { margin-top: 1.8rem; }
-  .meta { color: var(--ink2); }
+  .info { color: var(--ink2); }
   .box { background: var(--box); border-left: 4px solid var(--ink2); padding: .6rem 1rem; margin: 1rem 0; }
   .def { border-left-color: var(--blue); }
   .intuition { border-left-color: var(--orange); }
@@ -36,7 +36,7 @@
 <body>
 
 <h1>Lesson 2: Mechanism design basics</h1>
-<p class="meta">About 60 minutes. Everything is built from zero; formulas come after the examples. A quiz at the end checks the whole lesson.</p>
+<p class="info">About 60 minutes. Everything is built from zero; formulas come after the examples. A quiz at the end checks the whole lesson.</p>
 
 <div class="box">
 <b>Goal of this lesson</b>
@@ -125,7 +125,7 @@ A mechanism is <b>dominant-strategy incentive compatible (DSIC)</b>, or "truthfu
 <li>If \(v_i>t\), you want to win (you gain \(v_i-t>0\)). Bidding \(v_i\) wins.</li>
 <li>If \(v_i &lt; t\), you want to lose (winning would cost more than it is worth). Bidding \(v_i\) loses.</li>
 </ul>
-<p>Bidding your value always makes the right call, so no other bid can do better. Notice the key idea: <b>your payment is the lowest bid that would still have won</b> (the threshold \(t\)). That idea generalizes; Lesson 4 (Myerson) shows it is essentially the only way to be DSIC.</p>
+<p>Bidding your value always makes the right call, so no other bid can do better. Notice the key idea: <b>your payment is the lowest bid that would still have won</b> (the threshold \(t\)). That idea generalizes; Lesson 5 (Myerson) shows it is essentially the only way to be DSIC.</p>
 
 <h4>First price is not DSIC</h4>
 <p>Alice has value 70 and Bob bids 40. Bidding 70 gives Alice \(0\). Bidding 41 gives her \(29\). One case where lying helps is enough to break DSIC.</p>
@@ -181,7 +181,7 @@ Any outcome that some mechanism reaches in equilibrium can also be reached by a 
 
 <div class="box intuition">
 <b>Why this matters</b>
-The designer can now describe any mechanism by just two functions of the reported values, \(x(v)\) and \(P(v)\), and add "truth-telling is optimal" as a <em>constraint</em>. Designing an auction becomes an ordinary optimization problem. This is exactly what Myerson solves on paper (Lesson 4) and what RegretNet solves with a neural network (regret = 0 as the constraint).
+The designer can now describe any mechanism by just two functions of the reported values, \(x(v)\) and \(P(v)\), and add "truth-telling is optimal" as a <em>constraint</em>. Designing an auction becomes an ordinary optimization problem. This is exactly what Myerson solves on paper (Lesson 5) and what RegretNet solves with a neural network (regret = 0 as the constraint).
 </div>
 
 <!-- ============================================================ -->

@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 4: The Stackelberg response with a neural auctioneer</title>
+<script>
+  window.MathJax = { tex: { tags: 'ams' }, svg: { fontCache: 'global' } };
+</script>
+<script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+<style>
+  :root { --ink: #0b0b0b; --ink2: #52514e; --surface: #fcfcfb; --rule: #e4e3df;
+          --blue: #2a78d6; --orange: #eb6834; --box: #f3f2ee; }
+  body { font: 17px/1.6 Georgia, "Times New Roman", serif; color: var(--ink); background: var(--surface);
+         max-width: 820px; margin: 2rem auto; padding: 0 1.2rem; }
+  h1 { font-size: 1.9rem; margin-bottom: .2rem; }
+  h2 { margin-top: 2.6rem; border-bottom: 1px solid var(--rule); padding-bottom: .2rem; }
+  h3 { margin-top: 1.8rem; }
+  .info { color: var(--ink2); }
+  .box { background: var(--box); border-left: 4px solid var(--ink2); padding: .6rem 1rem; margin: 1rem 0; }
+  .def { border-left-color: var(--blue); }
+  .intuition { border-left-color: var(--orange); }
+  .box > b:first-child { display: block; margin-bottom: .2rem; }
+  table { border-collapse: collapse; margin: 1rem auto; }
+  td, th { border: 1px solid var(--rule); padding: .35rem .8rem; text-align: center; }
+  th { background: var(--box); }
+  .pair { display: flex; gap: 1.5rem; justify-content: center; flex-wrap: wrap; }
+  .pair table { margin: .4rem 0; }
+  table.mini td { min-width: 3.2rem; height: 1.6rem; font-family: Menlo, monospace; font-size: .85rem; padding: .2rem .4rem; }
+  td.easy { background: #e3eefb; } td.hard { background: #fbe6dc; }
+  details { background: var(--box); padding: .5rem 1rem; margin: .6rem 0; }
+  summary { cursor: pointer; font-weight: bold; }
+  .toc a { text-decoration: none; }
+  figure { margin: 1.5rem 0; text-align: center; }
+  figcaption { color: var(--ink2); font-size: .92rem; }
+  svg text { font: 13px Georgia, serif; fill: var(--ink); }
+  code { font-size: .9em; }
+  .slider { font-family: Menlo, monospace; font-size: .9rem; color: var(--ink2); }
+</style>
+</head>
+<body>
+
+<h1>Lesson 4: The Stackelberg response with a neural auctioneer</h1>
+<p class="info">About 60 minutes. Prerequisites: Lesson 1 (reaction functions, 2.6) and Lesson 2′ (Conitzer–Sandholm). Lessons 2–3 help but are not required. Two figures, pseudocode you will turn into code, and a quiz. Every number was checked by script, and Example B also by simulation.</p>
+
+<div class="box">
+<b>Where this lesson goes</b>
+<p>This is the bridge from the lessons to the experiments. We keep one strategic bidder who shades linearly, \(b=a\,v\), and a neural auctioneer \(M_\theta\), and we answer four questions:</p>
+<ol>
+<li>What exactly are Nash and Stackelberg here, and where is the border between them? (4.1)</li>
+<li>What does each look like when we <em>can</em> solve it by hand? One example with the seller leading (4.2) and one with the bidder leading (4.3), the latter being the textbook example of the EC paper.</li>
+<li>How do we solve each when the auctioneer is a neural network and nothing has a closed form? (4.4)</li>
+<li>What method did the EC and ICML papers use, and how do we reproduce it? (4.5, 4.6)</li>
+</ol>
+</div>
+
+<p class="toc"><b>Contents.</b>
+<a href="#n0">4.0 Setup</a> · <a href="#n1">4.1 Nash vs Stackelberg</a> · <a href="#n2">4.2 Example A: the seller leads</a> · <a href="#n3">4.3 Example B: the bidder leads</a> · <a href="#n4">4.4 Solving with a neural auctioneer</a> · <a href="#n5">4.5 What the papers do</a> · <a href="#n6">4.6 The coding plan</a> · <a href="#sum">Summary</a> · <a href="#quiz">Quiz</a>.
+</p>
+
+<!-- ============================================================ -->
+<h2 id="n0">4.0 Setup (5 min)</h2>
+<ul>
+<li><b>Bidder</b>: value \(v\sim F\), bid \(b=a\,v\) with \(a\in(0,1]\). \(a=1\) is truthful.</li>
+<li><b>Auctioneer</b>: \(M_\theta=\big(x_\theta(b),\,p_\theta(b)\big)\), an allocation and a payment computed by a network with weights \(\theta\).</li>
+<li><b>Bidder's utility</b>, always with <em>true</em> values: \(\;U(a,\theta)=\mathbb{E}_v\big[v\,x_\theta(av)-p_\theta(av)\big]\).</li>
+<li><b>Seller's revenue</b>: \(\;\mathrm{Rev}(\theta,a)=\mathbb{E}_v\big[p_\theta(av)\big]\), summed over bidders when there are several.</li>
+</ul>
+<div class="box def">
+<b>The seller plays two different roles</b>
+<ul>
+<li><b>Seller as designer</b> (when the seller leads): a rational player that chooses \(\theta\) to maximize revenue and anticipates the bidder.</li>
+<li><b>Seller as learning algorithm</b> (when the bidder leads): a fixed procedure \(\mathcal A\) that trains on the bids it sees, believing that bids are values: \(\theta=\mathcal A(D_a)\), where \(D_a\) is the bid distribution. Its "best response" is simply "run the training recipe". It does not optimize true revenue.</li>
+</ul>
+</div>
+<p>Other bidders, if any, bid truthfully in this lesson. When everyone shades, the problem becomes an equilibrium among bidders (Lesson 3, and Lesson 7).</p>
+
+<!-- ============================================================ -->
+<h2 id="n1">4.1 Nash vs Stackelberg: three solution concepts, one border (10 min)</h2>
+
+<div class="box">
+<b>Where this section goes</b>
+We define the three concepts, locate the exact term that separates Stackelberg from Nash, and collect the three facts from Conitzer–Sandholm that you need: the definition with strong ties, "commitment never hurts", and a test that tells you whether commitment mattered.
+</div>
+
+<table>
+<tr><th>concept</th><th>condition</th><th>who anticipates</th></tr>
+<tr><td><b>Nash</b></td><td>\(a\in BR(\theta)\) and \(\theta\in BR(a)\)</td><td>nobody: each side best-responds to the other's <em>action</em>, held fixed</td></tr>
+<tr><td><b>Stackelberg, seller leads</b></td><td>\(\max_\theta \mathrm{Rev}\big(\theta,a^*(\theta)\big)\), with \(a^*(\theta)=\arg\max_a U(a,\theta)\)</td><td>the seller anticipates the bidder's reaction <em>function</em></td></tr>
+<tr><td><b>Stackelberg, bidder leads</b></td><td>\(\max_a \Phi(a)=U\big(a,\theta^*(a)\big)\), with \(\theta^*(a)=\mathcal A(D_a)\)</td><td>the bidder anticipates the retraining</td></tr>
+</table>
+<p>When the bidder faces a learning seller, "Nash" means the fixed point \(\theta=\mathcal A(D_a)\), \(a\in BR(\theta)\): the bidder best-responds to the current mechanism, and the seller retrains on the current bids. A myopic bidder facing a seller that retrains every round converges here. Your current "learn \(\alpha\) over rounds" setup computes this point, not a Stackelberg one.</p>
+
+<h3>The border, in one equation</h3>
+<p>Take the bidder as leader. The first-order conditions are</p>
+\[
+\text{Nash:}\quad \partial_aU=0,\qquad\qquad \text{Stackelberg:}\quad \partial_aU+\partial_\theta U\cdot\theta^{*\prime}(a)=0 .
+\]
+<p>The second term, the <b>reaction effect</b>, is the entire difference. Drop it and you land on Nash; keep it and you land on Stackelberg. This is Cournot from Lesson 1: \(x=\tfrac13\) without the reaction term, \(x=\tfrac12\) with it.</p>
+
+<h3>Three facts from Conitzer–Sandholm</h3>
+<ol>
+<li><b>Definition.</b> The leader solves \(\max_s\max_{t\in BR(s)}u_L(s,t)\). The inner max is strong tie-breaking: an indifferent follower picks what the leader likes.</li>
+<li><b>Commitment never hurts.</b> Let \((x_N,y_N)\) be a Nash equilibrium. If the leader commits to \(x_N\), then \(y_N\in BR(x_N)\), so with strong ties the leader gets at least \(u_L(x_N,y_N)\). Hence <b>Stackelberg ≥ Nash</b> for the leader. (The paper's "pure commitment can hurt" happens only when no pure Nash exists, as in rock–paper–scissors.)</li>
+<li><b>The test.</b> At the Stackelberg outcome, the leader's action is typically <b>not</b> a best response to the follower's action. Examples are the dominated row in Lesson 2′ and the reserve price that "looks wasteful in hindsight". If it <em>is</em> a best response, the outcome is also a Nash equilibrium, and commitment bought nothing.</li>
+</ol>
+<div class="box def">
+<b>Value of commitment</b>
+Leader's Stackelberg payoff minus leader's Nash payoff, which is \(\ge 0\). When the bidder leads and Nash is truthful, it is exactly \(R_{\rm Stack}\) in utility units.
+</div>
+
+<!-- ============================================================ -->
+<h2 id="n2">4.2 Example A: the seller leads (10 min)</h2>
+
+<div class="box">
+<b>Where this section goes</b>
+One bidder, \(v\sim U[0,1]\). The seller runs a first-price auction with a reserve \(r\): the bidder wins if \(av\ge r\) and pays its bid \(av\). The seller commits to \(r\); the bidder sees \(r\) and picks \(a\). We solve the follower, find that its reaction has no nice formula, and solve the leader anyway by a change of variables. Then we compute Nash and see the value of commitment.
+</div>
+
+<h4>Step 1. The follower's payoff</h4>
+<p>The bidder wins when \(v\ge r/a\) and then keeps \(v-av=(1-a)v\):</p>
+\[
+U(a;r)=\int_{r/a}^{1}(1-a)\,v\,dv=\frac{(1-a)}{2}\Big(1-\frac{r^2}{a^2}\Big),\qquad a\ge r .
+\]
+<p>Shading more (smaller \(a\)) keeps more per win but wins less often. That is the trade-off.</p>
+
+<h4>Step 2. The follower's reaction function</h4>
+<p>Set \(\partial U/\partial a=0\) and multiply by \(2a^3\):</p>
+\[
+-\Big(1-\frac{r^2}{a^2}\Big)+(1-a)\frac{2r^2}{a^3}=0\quad\Longrightarrow\quad a^3+r^2a-2r^2=0 .
+\]
+<p>This cubic defines \(a^*(r)\). It has no nice closed form, which is the usual situation. For example, \(r=0.2\) gives \(a^*=0.4\) (check: \(0.064+0.016-0.08=0\)).</p>
+
+<h4>Step 3. The leader's payoff along the reaction, by a change of variables</h4>
+<p>Revenue is the bid times the win probability: \(\mathrm{Rev}=\int_{r/a}^1 a v\,dv=\frac a2\big(1-\frac{r^2}{a^2}\big)\). Instead of solving the cubic for \(a\), solve it for \(r\): \(r^2=\frac{a^3}{2-a}\). Each \(a\) corresponds to exactly one \(r\), so the leader can equally choose which \(a\) to induce:</p>
+\[
+\mathrm{Rev}(a)=\frac a2-\frac{r^2}{2a}=\frac a2-\frac{a^2}{2(2-a)} .
+\]
+\[
+\frac{d\,\mathrm{Rev}}{da}=\frac12-\frac{4a-a^2}{2(2-a)^2}=0\ \Longrightarrow\ (2-a)^2=4a-a^2\ \Longrightarrow\ a^2-4a+2=0 .
+\]
+<p><b>Result:</b> \(a^*=2-\sqrt2\approx0.586\), \(r^*=\sqrt{10\sqrt2-14}\approx0.377\), revenue \(3-2\sqrt2\approx0.172\), and bidder utility \(\approx0.121\).</p>
+<div class="box intuition">
+<b>The trick to remember</b>
+"Choose \(r\) and let the follower react" is the same as "choose which reaction \(a\) to induce, and pay the \(r\) that induces it". It is the continuous version of Lesson 2′'s "fix the reply you want". It works whenever the reaction function is one-to-one.
+</div>
+
+<h4>Step 4. Nash, and the value of commitment</h4>
+<ul>
+<li><b>Seller's best response to fixed bids \(a\):</b> \(\mathrm{Rev}=\frac a2(1-r^2/a^2)\) decreases in \(r\), so \(r=0\). With the bids fixed, a reserve only loses sales.</li>
+<li><b>Bidder's best response to \(r=0\):</b> \(U=(1-a)/2\), so shade toward \(a\to0\). It wins anyway.</li>
+<li><b>Nash revenue: 0.</b> Stackelberg revenue: 0.172. The value of commitment is the whole revenue.</li>
+</ul>
+<p>The test from 4.1: \(r^*=0.377\) is <em>not</em> a best response to \(a^*\) (that would be \(r=0\)). This is exactly Conitzer–Sandholm's reserve-price story, now computed. Note also that an unrestricted bidder against a posted price of ½ gives Myerson's revenue ¼. Restricting the bidder to linear shading changes the answer, so <b>the class of bidding functions is part of the model</b>.</p>
+
+<figure>
+<svg id="fig-a" viewBox="0 0 520 400" width="520" role="img" aria-label="Example A: revenue and bidder utility at the bidder's reaction, against the reserve"></svg>
+<figcaption>Figure 1. Example A. Blue: the seller's revenue when the bidder reacts optimally to each reserve; peak 0.172 at \(r^*=0.377\). Orange: the bidder's utility along the same reaction. Gray dashed: revenue if the bids were frozen at \(a^*=0.586\). It falls with \(r\), which is why the hindsight best response is \(r=0\). Hover for values.</figcaption>
+</figure>
+
+<!-- ============================================================ -->
+<h2 id="n3">4.3 Example B: the bidder leads (12 min)</h2>
+
+<div class="box">
+<b>Where this section goes</b>
+This is the textbook example from the introduction of the EC paper, restricted to linear shading. There are two bidders with values \(U[0,1]\); bidder 2 is truthful. The seller runs <b>Myerson's auction with each bidder's virtual value estimated from that bidder's bids</b>. Bidder 1 commits to \(a\); the seller re-estimates. We compute what the seller computes, reduce the bidder's utility to one integral, and compare frozen with retrained. Result: \(R_{\rm stat}=0\) but \(R_{\rm Stack}=+125\%\).
+</div>
+
+<h4>Step 1. What the seller computes from shaded bids</h4>
+<p>If \(v\sim U[0,1]\) and \(b=av\), the bids are \(U[0,a]\): \(G(b)=b/a\), \(g(b)=1/a\). The seller's virtual value for this bid distribution is</p>
+\[
+\psi_G(b)=b-\frac{1-G(b)}{g(b)}=b-(a-b)=2b-a .
+\]
+<p>At the bid of a bidder with value \(x\), the seller sees</p>
+\[
+h(x)=\psi_G(ax)=a(2x-1)=a\cdot\psi_F(x).
+\]
+<p><b>Linear shading just scales the virtual value by \(a\).</b> The seller's reserve, where \(h=0\), stays at value \(x=\tfrac12\).</p>
+
+<h4>Step 2. Reduce the utility to one integral (EC, Proposition 3)</h4>
+<p>Let \(Q(\eta)\) be the probability that virtual value \(\eta\) wins. Bidder 2 has virtual value \(2y-1\), and Myerson awards the item to the highest non-negative virtual value, so</p>
+\[
+Q(\eta)=\Pr\big(\eta\ge\max(2Y-1,0)\big)=\frac{1+\eta}{2}\quad(0\le\eta\le1),\qquad Q(\eta)=0\ (\eta<0).
+\]
+<p>Myerson's revenue identity (expected payment = expected virtual value × allocation), applied to bidder 1's <em>bid</em> distribution, says bidder 1's expected payment is \(\mathbb{E}[h(X)Q(h(X))]\). Hence</p>
+\[
+U(h)=\mathbb{E}\big[(X-h(X))\,Q(h(X))\big].
+\]
+<p>Read it as a first-price auction in which you "bid" your virtual value \(h(x)\) and win with probability \(Q\). This is the EC paper's key reduction.</p>
+
+<h4>Step 3. Integrate</h4>
+<p>Only \(x\ge\tfrac12\) wins. Substitute \(t=2x-1\in[0,1]\), so \(x=\tfrac{1+t}{2}\), \(dx=\tfrac{dt}{2}\), \(h=at\):</p>
+\[
+\Phi(a)=\int_{1/2}^{1}\big(x-a(2x-1)\big)\frac{1+a(2x-1)}{2}\,dx=\frac14\int_0^1\Big(\frac{1+t}{2}-at\Big)(1+at)\,dt=\frac14\Big(\frac34-\frac{a}{12}-\frac{a^2}{3}\Big)=\boxed{\frac{9-a-4a^2}{48}} .
+\]
+<ul>
+<li>\(a=1\): \(\Phi=\tfrac1{12}\approx0.083\), the truthful utility.</li>
+<li>\(a=0.5\): 0.156. \(a=0.2\): 0.180. Simulation of the actual auction gives 0.0831, 0.1561, 0.1802.</li>
+<li>\(a\to0\): \(\Phi\to\tfrac3{16}=0.1875\), which is <b>+125%</b>. The optimum in the linear class is at the boundary.</li>
+</ul>
+
+<h4>Step 4. The frozen mechanism: static regret is zero</h4>
+<p>Freeze the mechanism trained on truthful bids: Myerson for \(U[0,1]\), virtual value \(2b-1\), reserve ½. It is DSIC, so truthful bidding is a dominant strategy, and every \(a&lt;1\) does worse. For \(a\le\tfrac12\) the bidder never clears the reserve and gets 0. So</p>
+\[
+R_{\rm stat}=\max_a U(a,\theta_{\rm truth})/U(1,\theta_{\rm truth})-1=0,\qquad R_{\rm Stack}=\Phi(0^+)/\Phi(1)-1=+125\% .
+\]
+<p><b>Nash</b> is \((a=1,\text{ truthful Myerson})\): the best response to the frozen mechanism is truthful, and retraining on truthful bids returns the same mechanism. The Stackelberg leader shades, which is not a best response to the mechanism it ends up facing (the test of 4.1). Every check that holds the mechanism fixed sees nothing. This is the <b>invisibility</b> result of both papers.</p>
+
+<figure>
+<svg id="fig-b" viewBox="0 0 520 400" width="520" role="img" aria-label="Example B: bidder utility against shading factor, frozen versus retrained mechanism"></svg>
+<figcaption>Figure 2. Example B. Blue: utility when the seller re-estimates from the shaded bids, \(\Phi(a)=(9-a-4a^2)/48\). Gray: utility against the frozen truthful mechanism, maximized at \(a=1\) (zero static regret). Dashed: the threshold strategy \(h\equiv\varepsilon\), 0.2475, outside the linear class.</figcaption>
+</figure>
+
+<h4>Step 5. Beyond linear: the threshold strategy</h4>
+<p>Linear shading can only scale \(h\), so values below ½ never win. The EC paper's strategy makes the seller see a constant virtual value \(h\equiv\varepsilon&gt;0\): bid the constant \(\varepsilon\). The seller then believes your value is always \(\varepsilon\), never rejects you, and charges \(\varepsilon\). You win when \(2Y-1\le\varepsilon\), with probability \(\tfrac{1+\varepsilon}{2}\):</p>
+\[
+U=\mathbb{E}[X-\varepsilon]\cdot\frac{1+\varepsilon}{2}=\Big(\frac12-\varepsilon\Big)\frac{1+\varepsilon}{2}\approx0.2475\ \ (\varepsilon=0.01),
+\]
+<p>nearly three times truthful. In general (EC Theorem 1), the best response is the pointwise first-price bid against \(Q\): \(h^*(x)=\arg\max_{\eta\ge\varepsilon}(x-\eta)Q(\eta)\). Here \((x-\eta)\frac{1+\eta}{2}\) is maximized at \(\eta=\frac{x-1}{2}&lt;0\), so the floor binds and \(h^*\equiv\varepsilon\).</p>
+
+<!-- ============================================================ -->
+<h2 id="n4">4.4 Solving with a neural auctioneer: no closed forms (10 min)</h2>
+
+<div class="box">
+<b>Where this section goes</b>
+Replace Myerson or the reserve by a network \(M_\theta\). Nothing integrates by hand, but the structure is unchanged: an inner problem (the follower) and an outer problem (the leader). Each becomes numerical. Below are the recipes, then the three noise-control rules that make them work.
+</div>
+
+<table>
+<tr><th>concept</th><th>inner (follower)</th><th>outer (leader)</th></tr>
+<tr><td><b>Seller leads</b></td><td>bidder's best response \(a^*(\theta)\): 1-D grid or golden-section search, same value draws for every \(a\)</td><td>few design knobs (reserve, \(\gamma\), temperature): grid or ES with exact inner solve. Full \(\theta\): train while re-solving \(a^*(\theta)\) every \(k\) steps</td></tr>
+<tr><td><b>Bidder leads</b></td><td>\(\theta^*(a)=\mathcal A(D_a)\): <b>retrain from scratch</b> on bids \(a\,v\), several seeds</td><td>\(a\): grid (1-D) or ES (multi-parameter \(\beta\)). Evaluate \(U\) with true values on held-out auctions</td></tr>
+<tr><td><b>Nash</b></td><td colspan="2">alternate \(\theta\leftarrow\mathcal A(D_a)\) and \(a\leftarrow\tfrac12a+\tfrac12BR(\theta)\) until both stop moving</td></tr>
+</table>
+
+<h3>Seller leads</h3>
+<pre><code>def bidder_br(theta, V):                      # inner: exact, 1-D
+    return max(A_GRID, key=lambda a: U(a, theta, V))   # same V for every a (CRN)
+
+def seller_leads_knobs(KNOBS, V):             # outer: a few design parameters
+    return max(KNOBS, key=lambda k: Rev(M(k), bidder_br(M(k), V), V))
+
+def seller_leads_full(theta, V, k=50):        # outer: all network weights
+    for step in range(T):
+        if step % k == 0:
+            a = bidder_br(theta, V)           # warm start from the last a
+        theta = theta + lr * grad_theta(Rev(theta, a, V))
+        # optional reaction term: + dRev/da * da*/dtheta,
+        # with da*/dtheta = -d2U/(da dtheta) / d2U/da2  (autograd; the denominator is a scalar)
+    return theta</code></pre>
+<p>This is RegretNet's training loop with the misreport search restricted to \(a\,v\). Adding a regret penalty that forces \(a^*=1\) gives the DSIC version (the revelation principle). Without it you get <b>equilibrium-aware training</b>: revenue at the bidder's actual response. Restricting the bidder to one scalar \(a\) is also what makes this tractable. A bidder with private values is a follower with many types, NP-hard in general (Lesson 2′, Theorem 7), and the linear class collapses all its per-type replies into a single number chosen before \(v\) is drawn.</p>
+<p><b>Watch for cliffs.</b> \(a^*(\theta)\) can jump when two local maxima of \(U\) swap, as in Lesson 1 §2.4. A gradient through the jump is meaningless; ES over the knobs smooths it.</p>
+
+<h3>Bidder leads</h3>
+<pre><code>def Phi(a, seed):
+    theta = train_from_scratch(bids=a * V_train, seed=seed)   # the seller sees bids only
+    return U(a, theta, V_eval)                                # true values, held-out auctions
+
+PHI = {a: mean(Phi(a, s) for s in SEEDS) for a in A_GRID}     # the same SEEDS for every a
+R_stack = max(PHI.values()) / PHI[1.0] - 1
+theta_truth = train_from_scratch(bids=V_train, seed=0)
+R_stat  = max(U(a, theta_truth, V_eval) for a in A_GRID) / U(1.0, theta_truth, V_eval) - 1</code></pre>
+<p>If you want a gradient: the implicit function theorem would need the Hessian of the training loss in \(\theta\), which is out of reach. A central difference in \(a\) costs two retrainings (Lesson 1 §2.6, Case C).</p>
+
+<h3>Nash (the repeated-retraining fixed point)</h3>
+<pre><code>a = 1.0
+for it in range(ITERS):
+    theta = train(bids=a * V_train, seed=it)          # or warm-start from the last theta
+    a = 0.5 * a + 0.5 * bidder_br(theta, V_eval)      # damped, as in Lesson 3
+# check: bidder_br(theta) ~ a and train(a * V) ~ theta</code></pre>
+
+<div class="box intuition">
+<b>Three rules that make these numbers trustworthy</b>
+<ol>
+<li><b>Common random numbers (CRN).</b> Compare candidates on the same value draws, and in bidder-leads with the same training seed. The differences then cancel most of the noise.</li>
+<li><b>Paired seeds.</b> The training seed alone can move the bidder's utility by about ±25%, far more than evaluation noise. Report the mean of per-seed ratios \(U(\beta;\mathcal A_s(D_\beta))/U(\mathrm{id};\mathcal A_s(D_{\rm id}))-1\) with a t-interval, not a ratio of means over different seeds.</li>
+<li><b>Never report the search's own scores.</b> They are noisy and biased upward by selection. Re-evaluate the final strategy from scratch on fresh seeds.</li>
+</ol>
+</div>
+<p><b>Check scale-equivariance before running seller-leads on NGA.</b> If prices scale with bids and allocations depend only on bid ratios, uniform shading by everyone just rescales revenue by \(a\), and the inner problem degenerates (Lesson 3 §3.6). With one strategic bidder and truthful others it does not degenerate, but it is the first property to test.</p>
+
+<!-- ============================================================ -->
+<h2 id="n5">4.5 What the papers do (8 min)</h2>
+
+<div class="box">
+<b>Where this section goes</b>
+Both papers study the <b>bidder-leads</b> row of 4.4. The ICML paper uses a black-box search (ES) with careful retraining; the EC paper uses the reduction \(U=\mathbb{E}[(X-h)Q(h)]\) to compute best responses semi-analytically. The seller-leads row is the open method question.
+</div>
+
+<h3>ICML, Algorithm 1: the evolution-strategies leader audit</h3>
+<p><b>Bidding families</b>, all non-decreasing:</p>
+<ul>
+<li>linear \(\beta(x)=e^\theta x\) (one parameter);</li>
+<li>thresholded \((r,a,\varepsilon)\), where the seller-view virtual value is \(\varepsilon\) below \(r\) and \(\varepsilon+a(x-r)\) above, and \(\beta(x)=\mathbb{E}[h(X)\mid X\ge x]\);</li>
+<li>monotone piecewise-linear with 9 knots, bids built as cumulative sums of softplus terms (non-decreasing by construction).</li>
+</ul>
+<p><b>Retraining modes</b> for scoring a candidate \(\beta\):</p>
+<ul>
+<li><b>static</b>: the mechanism trained once on truthful bids. This estimates \(R_{\rm stat}\).</li>
+<li><b>warm start</b>: fine-tune the truthful mechanism on \(D_\beta\). This is cheap and shown to be unreliable.</li>
+<li><b>from scratch</b>: the full recipe on \(D_\beta\), including re-estimating virtual values. This estimates \(R_{\rm Stack}\) and is used for every Stackelberg number.</li>
+</ul>
+<pre><code>for t in range(T):                                     # T = 15
+    eps = [normal(dim) for _ in range(P)]              # P = 6 antithetic pairs
+    seed = new_seed()                                  # the same seed for all 13 candidates (CRN)
+    cands = [th] + [th + s*sigma*e for e in eps for s in (+1, -1)]
+    Us = {c: U(beta_c, M(mode, D_beta_c, seed), auctions(seed)) for c in cands}
+    g = sum((Us[th+sigma*e] - Us[th-sigma*e]) * e for e in eps) / (2*sigma*P*abs(Us[th]))
+    th = th + eta * adam(g)                            # sigma = 0.15, eta = 0.08
+# final: retrain beta_T and truthful from scratch on the same S seeds; report mean paired gain + 95% CI</code></pre>
+<p>This follows Algorithm 1 of Nedelec et al. (2021), changed in three ways: antithetic sampling, an Adam step on the gradient divided by the current utility, and common random numbers. One iteration costs one retraining cycle per candidate, which is why 13 candidates × 15 iterations is the budget.</p>
+
+<h3>EC: semi-analytic best responses and equilibria</h3>
+<pre><code>Q = estimate_Q(eta_grid, n_auctions=1e5, crn=True)     # win probability (CTR) a virtual value buys
+h_star(x) = min argmax_{eta >= eps} (x - eta) * Q(eta)  # first-price bid in virtual-value space (Thm 1)
+beta_star(x) = E[h_star(X) | X >= x]                    # the bid function that makes the seller see h_star
+
+# everyone leads (symmetric equilibrium):
+for it in range(30):
+    h = 0.5*h + 0.5*BR(h)          # damped best response; Q is re-estimated under h each time
+# report the average of the last 10 iterates; check that the best single deviation gains ~0</code></pre>
+<p>Strategies are chosen with this semi-analytic utility and then checked by full simulation, in which every ad's virtual value is re-estimated from its own bids. Example B is the smallest case: \(Q(\eta)=(1+\eta)/2\), and the floor binds.</p>
+
+<h3>The open problem: the seller leads against leaders</h3>
+<p>ICML Algorithm 2 is <b>proposed, not run</b>. The seller chooses its training recipe \(\phi\) to maximize revenue against a growing population of leader strategies. Each round adds the best ES leader against the current recipe, in the style of a double oracle. It is the seller-leads row of 4.4 with the bidder-leads audit as its inner problem, and it is the method contribution the ICML paper still lacks.</p>
+
+<!-- ============================================================ -->
+<h2 id="n6">4.6 The coding plan (5 min)</h2>
+<ol>
+<li><b>Toys with closed forms.</b> Examples A and B with generic solvers (inner grid, outer grid, damped Nash). Asserts: revenue \(3-2\sqrt2\), \(\Phi(a)=(9-a-4a^2)/48\), threshold 0.2475, \(R_{\rm stat}=0\).</li>
+<li><b>Example B with a Monte Carlo seller.</b> The virtual value is fitted from simulated bids instead of the formula. This tests the "seller learns from bids" pipeline.</li>
+<li><b>A small neural auctioneer</b> (RegretNet-style, 2 bidders, 1 item) in place of Myerson. Run seller-leads, bidder-leads and Nash, with from-scratch retraining and paired seeds. Expect bidder-leads to approach Example B's curve.</li>
+<li><b>Reproduce ICML Algorithm 1</b> (piecewise-linear family, ES) against NGA: about +17.4% frozen and roughly zero from scratch. Then go beyond: the seller-leads training (Algorithm 2) and MIRT-GSP.</li>
+</ol>
+
+<!-- ============================================================ -->
+<h2 id="sum">Summary</h2>
+<ul>
+<li>Three concepts. Nash: mutual best responses to actions. Seller leads: \(\max_\theta\mathrm{Rev}(\theta,a^*(\theta))\). Bidder leads: \(\max_a U(a,\mathcal A(D_a))\). When the bidder leads, the seller is a learning algorithm, not a utility maximizer.</li>
+<li>The border is the reaction term \(\partial_\theta U\cdot\theta^{*\prime}(a)\) in the leader's first-order condition. Stackelberg ≥ Nash for the leader, and the leader's optimal action is usually not a best response to what the follower ends up doing.</li>
+<li><b>Example A</b> (seller leads, first price with reserve, linear shader): \(a^3+r^2a-2r^2=0\), solved by inducing \(a\) directly: \(a^*=2-\sqrt2\), \(r^*\approx0.377\), revenue \(3-2\sqrt2\approx0.172\), while Nash revenue is 0.</li>
+<li><b>Example B</b> (bidder leads, Myerson from bids): \(h=a\,\psi_F\), \(U=\mathbb{E}[(X-h)Q(h)]\), \(\Phi(a)=(9-a-4a^2)/48\). \(R_{\rm stat}=0\), \(R_{\rm Stack}=+125\%\) in the linear class, and 0.2475 (×3) with a threshold.</li>
+<li>With a neural auctioneer: seller leads = exact inner search over \(a\) + outer training or ES. Bidder leads = from-scratch retraining inside, grid or ES outside. Nash = damped alternation. Always use CRN, paired seeds, and fresh re-evaluation.</li>
+<li>The papers: ICML Algorithm 1 is ES with 6 antithetic pairs, 15 iterations, three retraining modes, and paired final evaluation. EC computes \(Q\), takes the pointwise first-price bid, and finds equilibria by damped best response. Seller-leads training (Algorithm 2) is open.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="quiz">Quiz</h2>
+
+<details><summary>Q1. In Example A with \(r=0.3\), the bidder reacts with \(a^*\approx0.512\). Is \(r=0.3\) a best response to \(a=0.512\)? What does that tell you?</summary>
+<p>No. With bids fixed at \(0.512v\), revenue \(\frac a2(1-r^2/a^2)\) is decreasing in \(r\), so the best response is \(r=0\). The reserve is valuable only because of its effect on \(a\), through commitment. An outcome where the leader's action is not a best response to the follower's is Stackelberg, not Nash.</p></details>
+
+<details><summary>Q2. Why can we solve Example A's leader problem even though the reaction \(a^*(r)\) has no closed form?</summary>
+<p>The reaction is one-to-one, so we invert it: \(r^2=a^3/(2-a)\). The leader then optimizes over which \(a\) to induce. Revenue becomes a function of \(a\) alone, and its first-order condition is the quadratic \(a^2-4a+2=0\).</p></details>
+
+<details><summary>Q3. In Example B, compute \(\Phi(0.5)\), and the utility at \(a=0.5\) against the frozen truthful mechanism. Why is the second one 0?</summary>
+<p>\(\Phi(0.5)=(9-0.5-1)/48=0.156\). Frozen: 0. The frozen mechanism keeps the truthful reserve at bid ½, and with \(a=0.5\) bids never exceed ½. Retraining moves the reserve down to bid \(a/2=0.25\), in step with the bids.</p></details>
+
+<details><summary>Q4. Why is \(R_{\rm stat}=0\) in Example B, and why does that not contradict \(R_{\rm Stack}&gt;0\)?</summary>
+<p>The frozen mechanism is Myerson for the estimated distribution, which is DSIC, so truthful bidding is dominant against it. \(R_{\rm Stack}\) measures something else: the gain from changing what the seller <em>learns</em>. DSIC holds for every estimated distribution, so it says nothing about which distribution the seller ends up estimating.</p></details>
+
+<details><summary>Q5. Derive the 0.2475 of the threshold strategy.</summary>
+<p>Bid the constant \(\varepsilon\), so the seller sees virtual value \(\varepsilon\) and charges \(\varepsilon\) when you win. You win when bidder 2's virtual value \(2Y-1\le\varepsilon\), probability \((1+\varepsilon)/2\). Utility: \(\mathbb{E}[X-\varepsilon](1+\varepsilon)/2=(\tfrac12-\varepsilon)(1+\varepsilon)/2\), which is 0.2475 at \(\varepsilon=0.01\).</p></details>
+
+<details><summary>Q6. Which retraining mode estimates \(R_{\rm stat}\), and which \(R_{\rm Stack}\)? Why is warm start not a substitute for from scratch?</summary>
+<p>Static estimates \(R_{\rm stat}\); from scratch estimates \(R_{\rm Stack}\). Warm start measures a seller that has only partly adapted, somewhere between frozen and retrained, and its answer depends on the fine-tuning budget. The ICML paper finds it unreliable and uses from scratch for every Stackelberg number.</p></details>
+
+<details><summary>Q7. Two candidate strategies are scored with different training seeds, and their utilities differ by 8%. Can you conclude anything?</summary>
+<p>No. The seed alone moves utility by up to about ±25%. Score both on the same seeds (CRN), take per-seed ratios, and report the mean with a t-interval.</p></details>
+
+<details><summary>Q8. Your NEK_GSP setup lets the bidder adjust \(\alpha\) every round against a seller that retrains every round. Which concept does it converge to, and why is that not what the papers measure?</summary>
+<p>The Nash fixed point \(\theta=\mathcal A(D_\alpha)\), \(\alpha\in BR(\theta)\). Each side responds to the other's current action, and nobody anticipates. The papers measure the leader who optimizes <em>through</em> the retraining. Its gain over Nash is the value of commitment, and in Example B that is all of the +125%.</p></details>
+
+<details><summary>Q9. In the seller-leads loop with full \(\theta\), what does the reaction term add, and when is it unsafe to use?</summary>
+<p>It adds \(\partial_a\mathrm{Rev}\cdot da^*/d\theta\), the change in revenue caused by the bidder re-optimizing \(a\) when \(\theta\) moves. Without it, the seller ignores that its changes alter the bidder's shading (a Nash-style update). It is unsafe where \(a^*(\theta)\) jumps between two maxima of \(U\): the implicit-function derivative is only local. There, smooth with ES.</p></details>
+
+<script>
+function plot(id, o) {
+  const svg = document.getElementById(id), NS = 'http://www.w3.org/2000/svg';
+  const L = 60, T = 18, W = o.w || 420, H = o.h || 320;
+  const px = x => L + x / o.xmax * W, py = y => T + H - y / o.ymax * H;
+  const el = (tag, a, text) => { const e = document.createElementNS(NS, tag);
+    for (const k in a) e.setAttribute(k, a[k]); if (text !== undefined) e.textContent = text;
+    svg.appendChild(e); return e; };
+  const tip = (e, t) => { const ti = document.createElementNS(NS, 'title'); ti.textContent = t; e.appendChild(ti); };
+  for (const g of o.xt) { el('line', {x1: px(g), x2: px(g), y1: T, y2: T + H, stroke: '#e4e3df'});
+    el('text', {x: px(g), y: T + H + 18, 'text-anchor': 'middle'}, String(g)); }
+  for (const g of o.yt) { el('line', {x1: L, x2: L + W, y1: py(g), y2: py(g), stroke: '#e4e3df'});
+    el('text', {x: L - 8, y: py(g) + 4, 'text-anchor': 'end'}, String(g)); }
+  el('line', {x1: L, x2: L + W, y1: T + H, y2: T + H, stroke: '#52514e'});
+  el('line', {x1: L, x2: L, y1: T, y2: T + H, stroke: '#52514e'});
+  el('text', {x: L + W / 2, y: T + H + 38, 'text-anchor': 'middle'}, o.xl);
+  el('text', {x: 16, y: T + H / 2, 'text-anchor': 'middle', transform: `rotate(-90 16 ${T + H / 2})`}, o.yl);
+  const curve = (f, a, b, attrs, t) => { let d = '';
+    for (let i = 0; i <= 200; i++) { const x = a + (b - a) * i / 200; d += (i ? 'L' : 'M') + px(x).toFixed(1) + ',' + py(f(x)).toFixed(1); }
+    const e = el('path', Object.assign({d, fill: 'none', 'stroke-width': 2}, attrs)); if (t) tip(e, t); return e; };
+  const dot = (x, y, fill, t, r) => { const e = el('circle', {cx: px(x), cy: py(y), r: r || 6, fill, stroke: '#fcfcfb', 'stroke-width': 2}); tip(e, t); return e; };
+  return {px, py, el, curve, dot};
+}
+
+// Figure 1: Example A.
+(function () {
+  const aStar = r => { if (r === 0) return 0; let lo = r, hi = 1;     // root of a^3 + r^2 a - 2 r^2 (increasing in a)
+    for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; (m ** 3 + r * r * m - 2 * r * r > 0) ? hi = m : lo = m; } return (lo + hi) / 2; };
+  const rev = r => { const a = aStar(r); return a === 0 ? 0 : a / 2 * (1 - r * r / (a * a)); };
+  const ub = r => { const a = aStar(r); return a === 0 ? 0.5 : (1 - a) / 2 * (1 - r * r / (a * a)); };
+  const a0 = 2 - Math.SQRT2, r0 = Math.sqrt(10 * Math.SQRT2 - 14);
+  const p = plot('fig-a', {xmax: 0.6, ymax: 0.5, xt: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6], yt: [0, 0.1, 0.2, 0.3, 0.4, 0.5],
+    xl: 'reserve r (the seller’s commitment)', yl: 'payoff at the bidder’s reaction'});
+  p.curve(r => a0 / 2 * (1 - r * r / (a0 * a0)), 0, 0.6, {stroke: '#52514e', 'stroke-dasharray': '5 4', 'stroke-width': 1.5}, 'revenue if bids were frozen at a* = 0.586: falls with r');
+  p.curve(ub, 0, 0.6, {stroke: '#eb6834'}, 'bidder utility at its reaction a*(r)');
+  p.curve(rev, 0, 0.6, {stroke: '#2a78d6'}, 'seller revenue at the bidder’s reaction a*(r)');
+  for (const r of [0.1, 0.2, 0.3, 0.5]) p.dot(r, rev(r), '#2a78d6', `r = ${r}: a* = ${aStar(r).toFixed(3)}, revenue ${rev(r).toFixed(3)}, bidder ${ub(r).toFixed(3)}`, 4);
+  p.dot(r0, rev(r0), '#0b0b0b', `Stackelberg: r* = ${r0.toFixed(3)}, a* = ${a0.toFixed(3)}, revenue ${rev(r0).toFixed(4)} = 3 − 2√2`);
+  p.dot(0, 0, '#52514e', 'Nash: r = 0, a → 0, revenue 0', 5);
+  p.el('text', {x: p.px(r0), y: p.py(rev(r0)) - 14, 'text-anchor': 'middle', 'font-weight': 'bold'}, 'r* = 0.377, revenue 0.172');
+  p.el('text', {x: p.px(0.02), y: p.py(0.47)}, 'bidder utility');
+  p.el('text', {x: p.px(0.6) - 4, y: p.py(rev(0.6)) - 8, 'text-anchor': 'end'}, 'revenue');
+  p.el('text', {x: p.px(0.01) + 10, y: p.py(0) - 8, fill: '#52514e'}, 'Nash: 0');
+  p.el('text', {x: p.px(0.45), y: p.py(a0 / 2 * (1 - 0.2025 / (a0 * a0))) + 20, fill: '#52514e'}, 'bids frozen at a*');
+})();
+
+// Figure 2: Example B.
+(function () {
+  const phi = a => (9 - a - 4 * a * a) / 48;
+  const stat = a => { if (a <= 0.5) return 0; const lo = 1 / (2 * a), n = 400; let s = 0;
+    for (let i = 0; i < n; i++) { const x = lo + (1 - lo) * (i + 0.5) / n, S = 2 * a * x - 1; s += (x - 0.5) / 2 + 0.5 * ((x - 0.5) * S - S * S / 4); }
+    return s * (1 - lo) / n; };
+  const p = plot('fig-b', {xmax: 1, ymax: 0.3, xt: [0, 0.2, 0.4, 0.6, 0.8, 1], yt: [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3],
+    xl: 'shading factor a (bid = a·v)', yl: 'bidder 1’s utility'});
+  p.curve(() => 0.2475, 0, 1, {stroke: '#52514e', 'stroke-dasharray': '5 4', 'stroke-width': 1.5}, 'threshold strategy h ≡ 0.01: utility 0.2475');
+  p.curve(stat, 0, 1, {stroke: '#9a9893'}, 'frozen truthful mechanism: maximized at a = 1 (R_stat = 0)');
+  p.curve(phi, 0, 1, {stroke: '#2a78d6'}, 'seller re-estimates from bids: Φ(a) = (9 − a − 4a²)/48');
+  for (const a of [0.2, 0.5]) p.dot(a, phi(a), '#2a78d6', `a = ${a}: Φ = ${phi(a).toFixed(4)} (simulated ${a === 0.2 ? '0.1802' : '0.1561'})`, 4);
+  p.dot(1, 1 / 12, '#0b0b0b', 'truthful: 1/12 = 0.0833 (Nash)');
+  p.dot(0, 3 / 16, '#2a78d6', 'a → 0: 3/16 = 0.1875, +125%');
+  p.el('text', {x: p.px(0.03), y: p.py(0.2475) - 8, fill: '#52514e'}, 'threshold h ≡ ε: 0.2475');
+  p.el('text', {x: p.px(0.38), y: p.py(0.19)}, 'retrained: Φ(a)');
+  p.el('text', {x: p.px(0.56), y: p.py(0.02)}, 'frozen');
+  p.el('text', {x: p.px(1) - 6, y: p.py(1 / 12) - 12, 'text-anchor': 'end', 'font-weight': 'bold'}, 'truthful 1/12');
+})();
+</script>
+
+</body>
+</html>

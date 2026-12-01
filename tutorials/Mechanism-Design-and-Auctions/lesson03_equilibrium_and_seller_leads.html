@@ -16,7 +16,7 @@
   h1 { font-size: 1.9rem; margin-bottom: .2rem; }
   h2 { margin-top: 2.6rem; border-bottom: 1px solid var(--rule); padding-bottom: .2rem; }
   h3 { margin-top: 1.8rem; }
-  .meta { color: var(--ink2); }
+  .info { color: var(--ink2); }
   .box { background: var(--box); border-left: 4px solid var(--ink2); padding: .6rem 1rem; margin: 1rem 0; }
   .def { border-left-color: var(--blue); }
   .intuition { border-left-color: var(--orange); }
@@ -36,7 +36,7 @@
 <body>
 
 <h1>Lesson 3: Equilibrium of bidding functions, and the seller who leads over it</h1>
-<p class="meta">About 65 minutes. Prerequisites: Lesson 1 (reaction functions, 2.6) and Lesson 2 (mechanisms, DSIC). Three figures, a quiz at the end. Every number here was checked by simulation.</p>
+<p class="info">About 65 minutes. Prerequisites: Lesson 1 (reaction functions, 2.6) and Lesson 2 (mechanisms, DSIC). Three figures, a quiz at the end. Every number here was checked by simulation.</p>
 
 <div class="box">
 <b>Where this lesson goes</b>
@@ -110,7 +110,7 @@ U(z;v)=\big(v-\beta(z)\big)\,z^{\,n-1}.
 <tr><th>utility \((0.8-b)\min(2b,1)\)</th><td>0.30</td><td><b>0.32</b></td><td>0.30</td></tr>
 </table>
 <p><b>Reading.</b> \(\frac{n-1}{n}v\) is the expected highest <em>other</em> value given that it is below \(v\). That is, you bid what you would expect to pay in a second-price auction, conditional on winning. Shading shrinks as competition grows: half your value with 2 bidders, 90% with 10.</p>
-<p><b>Revenue.</b> The seller gets the highest bid, \(\frac{n-1}{n}\mathbb{E}[\max_j V_j]=\frac{n-1}{n}\cdot\frac{n}{n+1}=\frac{n-1}{n+1}\). That is exactly second price's revenue, \(\mathbb{E}[\text{second-highest value}]=\frac{n-1}{n+1}\). This is not a coincidence; it is <b>revenue equivalence</b> (Lesson 4).</p>
+<p><b>Revenue.</b> The seller gets the highest bid, \(\frac{n-1}{n}\mathbb{E}[\max_j V_j]=\frac{n-1}{n}\cdot\frac{n}{n+1}=\frac{n-1}{n+1}\). That is exactly second price's revenue, \(\mathbb{E}[\text{second-highest value}]=\frac{n-1}{n+1}\). This is not a coincidence; it is <b>revenue equivalence</b> (Lesson 5).</p>
 
 <figure>
 <svg id="fig-fp" viewBox="0 0 520 400" width="520" role="img" aria-label="First-price equilibrium bidding functions for n = 2, 3, 5, 10"></svg>
@@ -172,7 +172,7 @@ a_{t+1}=\tfrac12\,a_t+\tfrac12\,\mathrm{BR}(a_t)\qquad(\text{start at truthful }
 <p>Revenue: \(0.2\cdot6.5+0.1\cdot5=\mathbf{1.8}\), equal to VCG and <b>below truthful GSP's 2.1</b>. At equilibrium, GSP's extra revenue at truthful bids can vanish. Your NEK_GSP numbers show the same direction (ACOC: 3.62 truthful → 2.41 after response, Myerson 2.04). Balanced bidding is the dynamic that targets this equilibrium (Cary et al. 2007), when it converges.</p>
 
 <h4>Bayesian GSP</h4>
-<p>With incomplete information the picture changes. A symmetric BNE of GSP that ranks bidders by value would allocate efficiently. By revenue equivalence (Lesson 4) it would earn exactly VCG revenue. But Gomes and Sweeney (2014) show that such an equilibrium can fail to exist for some CTR profiles (check their conditions before citing). In MIRT the slates have externalities and organic content, so there is no closed form. You compute equilibria numerically in a class (3.3), which is exactly the engine of 3.7.</p>
+<p>With incomplete information the picture changes. A symmetric BNE of GSP that ranks bidders by value would allocate efficiently. By revenue equivalence (Lesson 5) it would earn exactly VCG revenue. But Gomes and Sweeney (2014) show that such an equilibrium can fail to exist for some CTR profiles (check their conditions before citing). In MIRT the slates have externalities and organic content, so there is no closed form. You compute equilibria numerically in a class (3.3), which is exactly the engine of 3.7.</p>
 
 <!-- ============================================================ -->
 <h2 id="e5">3.5 The seller leads over an equilibrium (10 min)</h2>
@@ -196,7 +196,7 @@ a_{t+1}=\tfrac12\,a_t+\tfrac12\,\mathrm{BR}(a_t)\qquad(\text{start at truthful }
 <tr><th>reserve \(r\)</th><td>0</td><td>0.3</td><td><b>0.5</b></td><td>0.7</td></tr>
 <tr><th>revenue at equilibrium</th><td>0.333</td><td>0.387</td><td><b>0.417</b></td><td>0.366</td></tr>
 </table>
-<p>The optimal reserve raises revenue by 25% (from \(\tfrac13\) to \(\tfrac5{12}\), which is Myerson's optimum, Lesson 4). The seller found it by optimizing <em>along the bidders' equilibrium map</em>, exactly as the Cournot leader optimized along \(y^*(x)\).</p>
+<p>The optimal reserve raises revenue by 25% (from \(\tfrac13\) to \(\tfrac5{12}\), which is Myerson's optimum, Lesson 5). The seller found it by optimizing <em>along the bidders' equilibrium map</em>, exactly as the Cournot leader optimized along \(y^*(x)\).</p>
 
 <figure>
 <svg id="fig-rev" viewBox="0 0 520 380" width="520" role="img" aria-label="Seller revenue at equilibrium as a function of the reserve"></svg>
@@ -219,7 +219,7 @@ Replace "reserve" with \(\theta=(\text{regime},\gamma)\) and "first price" with 
 \]
 so shading by \(a\) acts like raising \(\gamma\) to \(\gamma/a\): the slates tilt toward organic content. In MIRT-GSP, equilibrium shading changes the allocation and welfare, not just prices.</li>
 </ul>
-<p>This is also the seed of the NGA argument in Lesson 6. If a learned mechanism is scale-equivariant and a single bidder barely moves what is learned, a deviator facing an all-\(a\) profile has the same incentives as at \(a=1\). So truthful bidding is the natural symmetric equilibrium, and departures from it measure the mechanism's one-shot regret.</p>
+<p>This is also the seed of the NGA argument in Lesson 7. If a learned mechanism is scale-equivariant and a single bidder barely moves what is learned, a deviator facing an all-\(a\) profile has the same incentives as at \(a=1\). So truthful bidding is the natural symmetric equilibrium, and departures from it measure the mechanism's one-shot regret.</p>
 
 <!-- ============================================================ -->
 <h2 id="e7">3.7 The equilibrium engine: a recipe (5 min)</h2>
@@ -230,7 +230,7 @@ so shading by \(a\) acts like raising \(\gamma\) to \(\gamma/a\): the slates til
 <li><b>Verify.</b> From the final profile, search a richer class for a profitable deviation.</li>
 <li><b>Report.</b> Revenue, welfare, advertiser utility and user welfare at \(\beta^*\), compared with truthful bidding and with VCG/Myerson.</li>
 </ol>
-<p>For MIRT-GSP the mechanism stays fixed between iterations (its range never sees bids), so step 2 is pure simulation. For NGA the mechanism is <b>retrained</b> on the bids of each profile (Lesson 6), which makes every evaluation expensive and noisy and is why paired seeds matter.</p>
+<p>For MIRT-GSP the mechanism stays fixed between iterations (its range never sees bids), so step 2 is pure simulation. For NGA the mechanism is <b>retrained</b> on the bids of each profile (Lesson 7), which makes every evaluation expensive and noisy and is why paired seeds matter.</p>
 
 <!-- ============================================================ -->
 <h2 id="sum">Summary</h2>
@@ -242,7 +242,7 @@ so shading by \(a\) acts like raising \(\gamma\) to \(\gamma/a\): the slates til
 <li><b>Seller leads</b>: \(\max_\theta \mathrm{Rev}(\theta,\beta^*(\theta))\), optimizing along the equilibrium map. For first price with a reserve, \(r^*=\tfrac12\) and revenue goes from \(\tfrac13\) to \(\tfrac5{12}\).</li>
 <li>Uniform shading is a pure transfer under rank-by-bid, but under MIR it acts like \(\gamma\to\gamma/a\).</li>
 </ul>
-<p><b>Next.</b> Lesson 4 (Myerson) explains why first and second price earn the same revenue, why \(r^*=\tfrac12\), and gives the time-change theorem for NEK's theory task.</p>
+<p><b>Next.</b> Lesson 5 (Myerson) explains why first and second price earn the same revenue, why \(r^*=\tfrac12\), and gives the time-change theorem for NEK's theory task.</p>
 
 <!-- ============================================================ -->
 <h2 id="quiz">Quiz</h2>

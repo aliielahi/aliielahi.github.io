@@ -16,7 +16,7 @@
   h1 { font-size: 1.9rem; margin-bottom: .2rem; }
   h2 { margin-top: 2.6rem; border-bottom: 1px solid var(--rule); padding-bottom: .2rem; }
   h3 { margin-top: 1.8rem; }
-  .meta { color: var(--ink2); }
+  .info { color: var(--ink2); }
   .box { background: var(--box); border-left: 4px solid var(--ink2); padding: .6rem 1rem; margin: 1rem 0; }
   .def { border-left-color: var(--blue); }
   .intuition { border-left-color: var(--orange); }
@@ -36,7 +36,7 @@
 <body>
 
 <h1>Lesson 1: Games, Nash equilibrium and Stackelberg games</h1>
-<p class="meta">About 70 minutes. Part I (games) takes about 25 minutes and Part II (Stackelberg) about 45. A quiz at the end checks both.</p>
+<p class="info">About 70 minutes. Part I (games) takes about 25 minutes and Part II (Stackelberg) about 45. A quiz at the end checks both.</p>
 
 <div class="box">
 <b>Why this lesson</b>
@@ -219,15 +219,32 @@ In 2.3 we found the best mixture by inspection. We want a recipe for any finite 
 Maximize a linear function of some variables subject to linear inequalities. The feasible set is a polytope, an optimum is attained at a vertex, and LPs are solved in polynomial time (simplex, interior point; in Python <code>scipy.optimize.linprog</code>).
 </div>
 
-<h4>Step 1. The leader's payoff is discontinuous</h4>
-<p>In the game of 2.3, let \(p=\Pr(U)\). The follower's expected payoffs are \(u_F(L)=p\cdot1+(1-p)\cdot0=p\) and \(u_F(R)=p\cdot 0+(1-p)\cdot1=1-p\). It plays R when \(p\le\tfrac12\) (breaking the tie at \(\tfrac12\) in the leader's favor) and L otherwise. So</p>
+<h4>Step 1. Write down what the leader is maximizing</h4>
+<p>Use the game of 2.3. The leader's decision is one number, \(p=\Pr(U)\), which it announces. The follower sees \(p\) and picks its best column. The leader wants the \(p\) that gives it the highest expected payoff <em>after</em> the follower has replied. We build that objective in three moves.</p>
+<p><b>(a) The leader's payoff for each column.</b> If the leader mixes with \(p\) and the follower plays column \(y\), the leader's expected payoff is</p>
 \[
-\Phi(p)=\begin{cases}3p+2(1-p)=2+p, & p\le \tfrac12\ \ (\text{follower plays R}),\\[2pt] p\cdot1+(1-p)\cdot0=p, & p>\tfrac12\ \ (\text{follower plays L}).\end{cases}
+u_L(p,L)=p\cdot1+(1-p)\cdot0=p,\qquad u_L(p,R)=p\cdot3+(1-p)\cdot2=2+p .
 \]
-<p>\(\Phi\) climbs to 2.5 and then drops to about 0.5 at \(p=\tfrac12\). Gradients are useless at the jump, and checking every \(p\) does not scale.</p>
+<p><b>(b) The follower's reply.</b> The follower's expected payoffs are \(u_F(p,L)=p\cdot1+(1-p)\cdot0=p\) and \(u_F(p,R)=p\cdot0+(1-p)\cdot1=1-p\). It picks the larger, breaking the tie at \(p=\tfrac12\) in the leader's favor (strong tie-breaking, 2.1):</p>
+\[
+y^*(p)=\arg\max_{y\in\{L,R\}}u_F(p,y)=\begin{cases}R, & p\le\tfrac12,\\ L, & p>\tfrac12.\end{cases}
+\]
+<p><b>(c) Plug the reply into the leader's payoff.</b> Define</p>
+\[
+\Phi(p)\;:=\;u_L\big(p,\,y^*(p)\big)=\text{the leader's payoff from committing to }p\text{, once the follower has replied.}
+\]
+<p>The leader's problem is \(\displaystyle\max_{0\le p\le1}\Phi(p)\). Written out:</p>
+\[
+\Phi(p)=\begin{cases}2+p, & p\le \tfrac12\ \ (\text{follower plays R}),\\[2pt] p, & p>\tfrac12\ \ (\text{follower plays L}).\end{cases}
+\]
+<p>\(\Phi\) climbs to 2.5 at \(p=\tfrac12\), then falls off a cliff to about 0.5 just to the right. That cliff is the obstacle. Gradient ascent breaks at the jump, and trying every \(p\) on a grid stops working once the leader has many actions (then \(p\) is a vector). We will see \(\Phi\) again in 2.6; there the follower's reply moves smoothly and the leader can use gradients.</p>
 
-<h4>Step 2. Fix the reply you want, then optimize</h4>
-<p>Within "the follower plays R", the payoff is linear and the condition "R is a best reply" is a linear inequality:</p>
+<h4>Step 2. Split the problem by which reply you cause</h4>
+<p>Every \(p\) causes exactly one reply, so sort the \(p\)'s into groups by the reply they cause: \(P_R=\{p: R\text{ is a best reply}\}=[0,\tfrac12]\) and \(P_L=\{p: L\text{ is a best reply}\}=[\tfrac12,1]\). Maximizing over all \(p\) is the same as maximizing within each group and then keeping the better group:</p>
+\[
+\max_{0\le p\le1}\Phi(p)\;=\;\max\Big\{\ \underbrace{\max_{p\in P_R}u_L(p,R)}_{\text{best if I make it play R}},\ \ \underbrace{\max_{p\in P_L}u_L(p,L)}_{\text{best if I make it play L}}\ \Big\}.
+\]
+<p>In words: for each reply \(y\), ask "if I want the follower to play \(y\), what is the best I can do?", then pick the \(y\) with the best answer. Inside one group the reply is fixed, so the cliff is gone. The objective \(u_L(p,R)=2+p\) is linear in \(p\), and the membership condition "R is a best reply", \(u_F(p,R)\ge u_F(p,L)\), is a linear inequality. A linear objective with linear constraints is a linear program:</p>
 \[
 \mathrm{LP}(R):\ \max_{0\le p\le1}\ 2+p\quad\text{s.t.}\quad \underbrace{1-p}_{u_F(R)}\ \ge\ \underbrace{p}_{u_F(L)}
 \ \ \Rightarrow\ \ p\le\tfrac12,\ \ \text{optimum } p=\tfrac12,\ \text{value } 2.5 .
@@ -251,7 +268,7 @@ print(res.x, -res.fun)   # [0.5 0.5] 2.5
 \[
 \mathrm{LP}(y):\quad \max_{p\in\Delta(X)}\ \sum_x p_x\,u_L(x,y)\quad\text{s.t.}\quad \sum_x p_x\,u_F(x,y)\ \ge\ \sum_x p_x\,u_F(x,y')\ \ \ \forall y'\in Y .
 \]
-<p>Solve all \(|Y|\) LPs, drop the infeasible ones (no mixture makes that \(y\) a best reply), and keep the largest value. The result is the strong Stackelberg equilibrium, found in polynomial time. Computing a Nash equilibrium, by contrast, is PPAD-hard in general. The reason for the gap: in a Stackelberg game only the leader optimizes, while the follower is a fixed rule. Nash requires everyone to be optimal simultaneously, a fixed-point problem.</p>
+<p>Solve all \(|Y|\) LPs, drop the infeasible ones (no mixture makes that \(y\) a best reply), and keep the largest value. The result is the strong Stackelberg equilibrium, found in polynomial time. Computing a Nash equilibrium, by contrast, is PPAD-hard in general. The reason for the gap: in a Stackelberg game only the leader optimizes, while the follower is a fixed rule. Nash requires everyone to be optimal simultaneously, a fixed-point problem. Lesson 2′ goes through the whole paper: many players, private types, and when this becomes NP-hard.</p>
 
 <h4>Step 4. Sequential moves: dynamic programming</h4>
 <p>When moves happen in sequence, the tool is <b>dynamic programming</b>: solve the last stage for every state, record its value, and step backward. Backward induction in 1.5 is exactly this. Its recursion is the Bellman equation \(V_t(s)=\max_a\big[r(s,a)+V_{t+1}(s')\big]\). A Stackelberg game is a two-stage instance: solve the follower's stage for every \(x\) (the reaction function of 2.6), then the leader's. The same recursion reappears for bidders with budgets over many auctions.</p>
@@ -374,7 +391,7 @@ The slope of the outer objective <em>with the inner solution allowed to move</em
 </table>
 <div class="box intuition">
 <b>Link to the paper</b>
-In the Stackelberg Regret paper the leader is a bidder and the follower is a seller that retrains a mechanism on bids: case C. Each query is a full retraining, and payoffs are noisy, hence ES with antithetic pairs \(\pm\epsilon_k\) and common random numbers (Lesson 6). The logic is unchanged: the bidder optimizes along the seller's reaction function. Only the way it obtains the slope differs.
+In the Stackelberg Regret paper the leader is a bidder and the follower is a seller that retrains a mechanism on bids: case C. Each query is a full retraining, and payoffs are noisy, hence ES with antithetic pairs \(\pm\epsilon_k\) and common random numbers (Lesson 7). The logic is unchanged: the bidder optimizes along the seller's reaction function. Only the way it obtains the slope differs.
 </div>
 
 <h3 id="s7">2.7 When the leader commits to a function</h3>
@@ -457,9 +474,9 @@ DSIC makes a small lie cost almost nothing, because the cost is second-order. A 
 <h3 id="s8">2.8 The three auction Stackelberg games, and measuring the leader's gain</h3>
 <table>
 <tr><th></th><th>Leader commits to</th><th>Follower responds with</th><th>Where it appears</th></tr>
-<tr><td><b>A. Classical mechanism design</b></td><td>seller: a mechanism (allocation and payment rules)</td><td>bidders: bids</td><td>Myerson, VCG, MIRT, GSP at equilibrium (Lessons 2–4)</td></tr>
-<tr><td><b>B. Learning seller, one bidder leads</b></td><td>one bidder: a bidding rule \(\beta\)</td><td>seller: \(\mathcal{A}(D_\beta)\), retrained on the bids</td><td>Nedelec et al. 2019–2022; the Stackelberg Regret audit; the toy of 2.7 (Lesson 5)</td></tr>
-<tr><td><b>C. Everyone leads</b></td><td>every bidder: a bidding rule</td><td>seller: retrains on the joint bid distribution</td><td>symmetric equilibrium (Lesson 6)</td></tr>
+<tr><td><b>A. Classical mechanism design</b></td><td>seller: a mechanism (allocation and payment rules)</td><td>bidders: bids</td><td>Myerson, VCG, MIRT, GSP at equilibrium (Lessons 2–5)</td></tr>
+<tr><td><b>B. Learning seller, one bidder leads</b></td><td>one bidder: a bidding rule \(\beta\)</td><td>seller: \(\mathcal{A}(D_\beta)\), retrained on the bids</td><td>Nedelec et al. 2019–2022; the Stackelberg Regret audit; the toy of 2.7 (Lesson 6)</td></tr>
+<tr><td><b>C. Everyone leads</b></td><td>every bidder: a bidding rule</td><td>seller: retrains on the joint bid distribution</td><td>symmetric equilibrium (Lesson 7)</td></tr>
 </table>
 <p>Two numbers measure how much a bidder gains by deviating from truth (\(\mathrm{id}\)). Here \(U(\beta;M)\) is the bidder's expected utility when it bids with \(\beta\) against mechanism \(M\).</p>
 \[
